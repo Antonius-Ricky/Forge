@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.firebase/
+coverage/
+*.log
+*.local
+.env
+.env.*
+.emulator-data/

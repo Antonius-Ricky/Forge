@@ -1,0 +1,91 @@
+import { LIMITS } from '../calc/validate';
+
+/** Shop barcodes (EAN-8, UPC-A, EAN-13, GTIN-14): only digits, ending in a check digit. */
+export function checkDigitOk(code: string): boolean {
+  const digits = [...code].map(Number);
+  const check = digits.pop()!;
+  const sum = digits.reverse().reduce((total, digit, i) => total + digit * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+/** A 12-digit UPC-A is the same product as the EAN-13 with a leading 0; Forge stores the 13-digit form. */
+export function normalizeBarcode(code: string): string {
+  return code.length === 12 ? `0${code}` : code;
+}
+
+export type BarcodeRead = { code: string } | { error: string };
+
+/** Reads a typed or scanned barcode. Spaces and dashes are ignored. */
+export function readBarcode(text: string): BarcodeRead {
+  const digits = text.replace(/[\s-]/g, '');
+  if (!/^\d+$/.test(digits)) return { error: 'A barcode has only digits.' };
+  if (![8, 12, 13, 14].includes(digits.length)) return { error: 'A barcode has 8, 12, 13 or 14 digits.' };
+  if (!checkDigitOk(digits)) return { error: "The last digit doesn't match the others. Check for a typo." };
+  return { code: normalizeBarcode(digits) };
+}
+
+export type Lookup =
+  | { status: 'found'; name: string | null; proteinPer100g: number | null }
+  | { status: 'missing' }
+  | { status: 'offline' }
+  | { status: 'failed' };
+
+const OFF_PRODUCT = 'https://world.openfoodfacts.org/api/v2/product/';
+
+/** Plain text of at most the name length, from an untrusted value. */
+function cleanText(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  // Control characters and runs of spaces come from messy database entries.
+  return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function readProtein(value: unknown): number | null {
+  const number = typeof value === 'string' ? Number(value.replace(',', '.')) : value;
+  if (typeof number !== 'number' || !Number.isFinite(number)) return null;
+  if (number < LIMITS.proteinPer100g.min || number > LIMITS.proteinPer100g.max) return null;
+  return Math.round(number * 10) / 10;
+}
+
+/** Keeps only a name and protein per 100 g from an Open Food Facts answer; everything else is ignored. */
+export function readProduct(json: unknown): Lookup {
+  if (!json || typeof json !== 'object') return { status: 'failed' };
+  const answer = json as Record<string, unknown>;
+  const product = answer.product as Record<string, unknown> | undefined;
+  if (answer.status !== 1 || !product || typeof product !== 'object') return { status: 'missing' };
+
+  // Indonesian name first, then the main name, then English.
+  let name = cleanText(product.product_name_id) || cleanText(product.product_name) || cleanText(product.product_name_en);
+  const brand = cleanText(product.brands).split(',')[0].trim();
+  const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  if (name && brand && !letters(name).includes(letters(brand))) {
+    const both = `${name} (${brand})`;
+    if (both.length <= LIMITS.nameLength) name = both;
+  }
+  name = name.slice(0, LIMITS.nameLength).trim();
+
+  const nutriments = product.nutriments as Record<string, unknown> | undefined;
+  const proteinPer100g = nutriments && typeof nutriments === 'object' ? readProtein(nutriments.proteins_100g) : null;
+  return { status: 'found', name: name || null, proteinPer100g };
+}
+
+/** Asks Open Food Facts for one product. Sends only the barcode: no cookies, no referrer. */
+export async function lookupBarcode(code: string, timeoutMs = 8000): Promise<Lookup> {
+  if (!/^\d{8,14}$/.test(code)) return { status: 'failed' };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return { status: 'offline' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${OFF_PRODUCT}${code}.json?fields=product_name_id,product_name,product_name_en,brands,nutriments`, {
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: controller.signal,
+    });
+    if (response.status === 404) return { status: 'missing' };
+    if (!response.ok) return { status: 'failed' };
+    return readProduct(await response.json());
+  } catch {
+    return typeof navigator !== 'undefined' && navigator.onLine === false ? { status: 'offline' } : { status: 'failed' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
