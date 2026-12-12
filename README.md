@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/anvil-animated.svg" width="200" alt="Forge logo: a dark anvil with glowing lava cracks, dripping lava and rising sparks">
+</p>
+
 # Forge
 
 A private gym dashboard for one lifter: protein, training, body weight and progress in one place.
@@ -142,7 +146,7 @@ Runs Forge against the Firebase emulators. Test data is saved in `.emulator-data
 - Exercise photos and instructions: [Free Exercise DB](https://github.com/yuhonas/free-exercise-db), public domain (Unlicense).
 - Body map drawing: [react-native-body-highlighter](https://github.com/HichamELBSI/react-native-body-highlighter) by ELABBASSI Hicham, MIT license (copy in `src/lib/seed/bodyMap.LICENSE.txt`).
 - Product names and protein values: [Open Food Facts](https://world.openfoodfacts.org), looked up one barcode at a time.
-- The anvil logo, icons and screens were drawn for Forge.
+- The anvil logo (animated copy in `docs/anvil-animated.svg`), icons and screens were drawn for Forge.
 
 ## Remaining risks
 
