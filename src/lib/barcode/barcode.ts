@@ -1,4 +1,5 @@
-import { LIMITS } from '../calc/validate';
+import { NUTRITION_LIMITS } from '../calc/nutrition';
+import { LIMITS, type Range } from '../calc/validate';
 
 /** Shop barcodes (EAN-8, UPC-A, EAN-13, GTIN-14): only digits, ending in a check digit. */
 export function checkDigitOk(code: string): boolean {
@@ -25,7 +26,14 @@ export function readBarcode(text: string): BarcodeRead {
 }
 
 export type Lookup =
-  | { status: 'found'; name: string | null; proteinPer100g: number | null }
+  | {
+      status: 'found';
+      name: string | null;
+      proteinPer100g: number | null;
+      kcalPer100g: number | null;
+      carbsPer100g: number | null;
+      fatPer100g: number | null;
+    }
   | { status: 'missing' }
   | { status: 'offline' }
   | { status: 'failed' };
@@ -39,14 +47,14 @@ function cleanText(value: unknown): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function readProtein(value: unknown): number | null {
+function readPer100g(value: unknown, range: Range): number | null {
   const number = typeof value === 'string' ? Number(value.replace(',', '.')) : value;
   if (typeof number !== 'number' || !Number.isFinite(number)) return null;
-  if (number < LIMITS.proteinPer100g.min || number > LIMITS.proteinPer100g.max) return null;
+  if (number < range.min || number > range.max) return null;
   return Math.round(number * 10) / 10;
 }
 
-/** Keeps only a name and protein per 100 g from an Open Food Facts answer; everything else is ignored. */
+/** Keeps only a name, protein, calories, carbs and fat per 100 g from an Open Food Facts answer; everything else is ignored. */
 export function readProduct(json: unknown): Lookup {
   if (!json || typeof json !== 'object') return { status: 'failed' };
   const answer = json as Record<string, unknown>;
@@ -63,9 +71,18 @@ export function readProduct(json: unknown): Lookup {
   }
   name = name.slice(0, LIMITS.nameLength).trim();
 
-  const nutriments = product.nutriments as Record<string, unknown> | undefined;
-  const proteinPer100g = nutriments && typeof nutriments === 'object' ? readProtein(nutriments.proteins_100g) : null;
-  return { status: 'found', name: name || null, proteinPer100g };
+  const raw = product.nutriments;
+  const n = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  // Some products list energy only in kJ.
+  const kj = readPer100g(n['energy-kj_100g'], { min: 0, max: NUTRITION_LIMITS.kcalPer100g.max * 4.184 });
+  return {
+    status: 'found',
+    name: name || null,
+    proteinPer100g: readPer100g(n.proteins_100g, LIMITS.proteinPer100g),
+    kcalPer100g: readPer100g(n['energy-kcal_100g'], NUTRITION_LIMITS.kcalPer100g) ?? (kj === null ? null : Math.round(kj / 4.184)),
+    carbsPer100g: readPer100g(n.carbohydrates_100g, NUTRITION_LIMITS.carbsPer100g),
+    fatPer100g: readPer100g(n.fat_100g, NUTRITION_LIMITS.fatPer100g),
+  };
 }
 
 /** Asks Open Food Facts for one product. Sends only the barcode: no cookies, no referrer. */

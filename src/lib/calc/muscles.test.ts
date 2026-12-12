@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIBRARY, lastTrained, libraryEntry, musclesOf, setsPerMuscle, suggestions } from './muscles';
+import { LIBRARY, lastTrained, libraryEntry, musclesOf, recovery, restDaysFor, setsPerMuscle, suggestions } from './muscles';
 
 const exercises = [
   { id: 'ex-bench-press', libraryId: 'Barbell_Bench_Press_-_Medium_Grip', name: 'Bench press' },
@@ -72,5 +72,35 @@ describe('body map drawing', () => {
     const keys = MUSCLES.map((m) => m.key as string);
     expect([...named].filter((m) => !keys.includes(m as string))).toEqual([]);
     expect(keys.filter((m) => !named.has(m))).toEqual([]);
+  });
+});
+
+describe('recovery', () => {
+  const day = (date: string, exerciseId: string, count: number) => ({
+    date,
+    exercises: [{ exerciseId, sets: Array.from({ length: count }, () => set) }],
+  });
+
+  it('needs about 3 days after 6+ sets, 2 after 3 to 5, 1 after less', () => {
+    expect([restDaysFor(8), restDaysFor(6), restDaysFor(4), restDaysFor(1.5)]).toEqual([3, 3, 2, 1]);
+  });
+
+  it('marks muscles tired, recovering or ready from recent sessions', () => {
+    // Bench: chest main, shoulders and triceps helpers at half a set each.
+    const today = '2026-12-10';
+    const result = recovery([day('2026-12-09', 'ex-bench-press', 6), day('2026-12-08', 'ex-leg-curl', 4)], exercises, today);
+    expect(result.chest).toEqual({ status: 'tired', readyOn: '2026-12-12', last: '2026-12-09' });
+    expect(result.triceps).toEqual({ status: 'recovering', readyOn: '2026-12-11', last: '2026-12-09' });
+    expect(result.hamstrings).toEqual({ status: 'ready', readyOn: null, last: '2026-12-08' });
+    expect(result.quads).toEqual({ status: 'ready', readyOn: null, last: null });
+  });
+
+  it('keeps the latest ready date when sessions overlap, and ignores future dates', () => {
+    const result = recovery(
+      [day('2026-12-07', 'ex-bench-press', 8), day('2026-12-09', 'ex-bench-press', 2), day('2026-12-12', 'ex-bench-press', 9)],
+      exercises,
+      '2026-12-09',
+    );
+    expect(result.chest).toMatchObject({ status: 'recovering', readyOn: '2026-12-10', last: '2026-12-09' });
   });
 });

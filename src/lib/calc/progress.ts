@@ -194,3 +194,41 @@ export function exerciseRecords(workouts: readonly WorkoutLike[]): ExerciseRecor
   }
   return [...byExercise.values()].sort((a, b) => b.latest.localeCompare(a.latest));
 }
+
+const volumeBetween = (workouts: readonly WorkoutLike[], from: string, to: string) =>
+  Math.round(
+    workouts
+      .filter((w) => w.date >= from && w.date <= to)
+      .reduce((sum, w) => sum + w.exercises.reduce((s, e) => s + e.sets.reduce((t, set) => t + set.kg * set.reps, 0), 0), 0),
+  );
+
+export interface WeekSoFar {
+  monday: string;
+  sessions: number;
+  volume: number;
+  /** Last week from Monday up to the same weekday, so a half week is compared with a half week. */
+  lastVolume: number;
+}
+
+export function weekSoFar(workouts: readonly WorkoutLike[], today: string): WeekSoFar {
+  const monday = addDays(today, -((dateFromKey(today).getDay() + 6) % 7));
+  const sessions = workouts.filter((w) => w.date >= monday && w.date <= today && w.exercises.some((e) => e.sets.length > 0)).length;
+  return {
+    monday,
+    sessions,
+    volume: volumeBetween(workouts, monday, today),
+    lastVolume: volumeBetween(workouts, addDays(monday, -7), addDays(today, -7)),
+  };
+}
+
+/** Mean of the last 7 days' weigh-ins against the 7 days before; null when either week has none. */
+export function weightChange(points: readonly Point[], today: string): { average: number; change: number } | null {
+  const mean = (from: string, to: string) => {
+    const values = points.filter((p) => p.date >= from && p.date <= to).map((p) => p.value);
+    return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  };
+  const now = mean(addDays(today, -6), today);
+  const before = mean(addDays(today, -13), addDays(today, -7));
+  if (now === null || before === null) return null;
+  return { average: Math.round(now * 10) / 10, change: Math.round((now - before) * 10) / 10 };
+}

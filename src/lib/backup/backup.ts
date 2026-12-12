@@ -1,3 +1,4 @@
+import { NUTRITION_LIMITS, type Nutrition } from '../calc/nutrition';
 import { PLAN_LIMITS, type Plan } from '../calc/plan';
 import { MEASUREMENT_CM, MEASUREMENTS, type Measurements } from '../calc/progress';
 import { DAY_TYPES, type DayType } from '../calc/training';
@@ -12,6 +13,7 @@ export interface BackupProfile {
   weightKg: number | null;
   restSeconds: number;
   waterGoal: number;
+  calorieGoal: number | null;
 }
 
 export interface BackupSplit {
@@ -21,19 +23,17 @@ export interface BackupSplit {
   routines: { push: string[]; pull: string[]; legs: string[] };
 }
 
-export interface BackupFood {
+export interface BackupFood extends Nutrition {
   id: string;
   name: string;
-  proteinPer100g: number;
   favorite: boolean;
   lastUsed: number | null;
   barcode: string | null;
 }
 
-export interface BackupMealItem {
+export interface BackupMealItem extends Nutrition {
   foodId: string;
   name: string;
-  proteinPer100g: number;
   grams: number;
 }
 
@@ -73,6 +73,8 @@ export interface BackupWorkout {
   dayType: DayType | null;
   routineId: string | null;
   routineName: string | null;
+  startedAt: number | null;
+  finishedAt: number | null;
   exercises: { exerciseId: string; name: string; order: number; sets: { kg: number; reps: number }[] }[];
 }
 
@@ -200,12 +202,26 @@ function measurements(value: unknown, where: string): Measurements {
   return result;
 }
 
+/** Files saved before calories were tracked have none, which reads as not entered. */
+function nutrition(raw: Raw, where: string): Nutrition {
+  const optional = (key: 'kcalPer100g' | 'carbsPer100g' | 'fatPer100g', label: string) =>
+    orNull(raw[key], (v) => number(v, `${where} ${label} per 100 g`, NUTRITION_LIMITS[key].min, NUTRITION_LIMITS[key].max));
+  return {
+    proteinPer100g: number(raw.proteinPer100g, `${where} protein per 100 g`, 0, 100),
+    kcalPer100g: optional('kcalPer100g', 'calories'),
+    carbsPer100g: optional('carbsPer100g', 'carbs'),
+    fatPer100g: optional('fatPer100g', 'fat'),
+  };
+}
+
+const time = (value: unknown, where: string) => orNull(value, (v) => number(v, where, 0, 8.64e15));
+
 function mealItem(value: unknown, where: string): BackupMealItem {
   const raw = object(value, where);
   return {
     foodId: id(raw.foodId, where),
     name: text(raw.name, `${where} name`, LIMITS.nameLength),
-    proteinPer100g: number(raw.proteinPer100g, `${where} protein per 100 g`, 0, 100),
+    ...nutrition(raw, where),
     grams: number(raw.grams, `${where} grams`, LIMITS.grams.min, LIMITS.grams.max),
   };
 }
@@ -262,6 +278,9 @@ export function parseBackup(json: string): { backup: Backup } | { error: string 
         weightKg: orNull(p.weightKg, (w) => number(w, 'Body weight', LIMITS.weightKg.min, LIMITS.weightKg.max)),
         restSeconds: number(p.restSeconds, 'Rest timer', REST_SECONDS.min, REST_SECONDS.max, true),
         waterGoal: number(p.waterGoal, 'Water goal', WATER.goalMin, WATER.goalMax, true),
+        calorieGoal: orNull(p.calorieGoal, (v) =>
+          number(v, 'Calorie goal', NUTRITION_LIMITS.calorieGoal.min, NUTRITION_LIMITS.calorieGoal.max, true),
+        ),
       };
     });
 
@@ -285,7 +304,7 @@ export function parseBackup(json: string): { backup: Backup } | { error: string 
         return {
           id: id(f.id, `Food ${i + 1}`),
           name: text(f.name, `Food ${i + 1} name`, LIMITS.nameLength),
-          proteinPer100g: number(f.proteinPer100g, `Food ${i + 1} protein per 100 g`, 0, 100),
+          ...nutrition(f, `Food ${i + 1}`),
           favorite: bool(f.favorite, `Food ${i + 1} favorite`),
           lastUsed: orNull(f.lastUsed, (v) => number(v, `Food ${i + 1} last used`, 0, 8.64e15)),
           barcode: orNull(f.barcode, (v) => barcode(v, `Food ${i + 1}`)),
@@ -361,6 +380,8 @@ export function parseBackup(json: string): { backup: Backup } | { error: string 
           dayType: orNull(w.dayType, (v) => dayType(v, `Workout ${day}`)),
           routineId: orNull(w.routineId, (v) => id(v, `Workout ${day} routine`)),
           routineName: orNull(w.routineName, (v) => text(v, `Workout ${day} routine name`, LIMITS.nameLength)),
+          startedAt: time(w.startedAt, `Workout ${day} start time`),
+          finishedAt: time(w.finishedAt, `Workout ${day} finish time`),
           exercises: unique(
             list(w.exercises, `Workout ${day} exercises`, 50).map((value, j) => {
               const where = `Workout ${day} exercise ${j + 1}`;

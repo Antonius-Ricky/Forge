@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import { addDays, localDateKey } from '../calc/dates';
 import { MEASUREMENT_KEYS, type MeasurementKey, type Measurements } from '../calc/progress';
+import { totals, type Nutrition, type Totals } from '../calc/nutrition';
 import { DEFAULT_FACTOR, proteinTarget, totalProtein } from '../calc/protein';
 import { PLAN_LIMITS, routineOn, type Plan, type PlanItem, type PlanToday, type Routine } from '../calc/plan';
 import { bestsFor, DAY_LABELS, DAY_TYPES, recordFor, type DayType, type SetEntry } from '../calc/training';
@@ -31,12 +32,13 @@ export interface Profile {
   weightKg: number | null;
   restSeconds: number;
   waterGoal: number;
+  /** Optional daily calories; null shows totals without a goal. */
+  calorieGoal: number | null;
 }
 
-export interface MealItem {
+export interface MealItem extends Nutrition {
   foodId: string;
   name: string;
-  proteinPer100g: number;
   grams: number;
 }
 
@@ -70,12 +72,15 @@ export interface Workout {
   label: string;
   routineId: string | null;
   exercises: WorkoutExercise[];
+  /** When the first set was logged, in ms. Null for workouts from before times were kept. */
+  startedAt: number | null;
+  /** When Finish workout was tapped; cleared again if more sets are logged. */
+  finishedAt: number | null;
 }
 
-export interface Food {
+export interface Food extends Nutrition {
   id: string;
   name: string;
-  proteinPer100g: number;
   favorite: boolean;
   lastUsed: number | null;
   /** Set when the food was added from a scan, so the next scan opens it straight away. */
@@ -83,11 +88,10 @@ export interface Food {
 }
 
 /** A copy of the food at logging time, so editing the food later leaves past days unchanged. */
-export interface FoodEntry {
+export interface FoodEntry extends Nutrition {
   id: string;
   foodId: string;
   name: string;
-  proteinPer100g: number;
   grams: number;
   at: number;
 }
@@ -105,6 +109,7 @@ export interface Day {
 export interface HistoryDay {
   date: string;
   eaten: number;
+  kcal: number;
   target: number | null;
   bodyWeightKg: number | null;
   measurements: Measurements;
@@ -123,6 +128,8 @@ export interface ForgeState {
   meals: Meal[];
   day: Day;
   eaten: number;
+  /** Today's protein, calories, carbs and fat. */
+  totals: Totals;
   target: number | null;
   remaining: number | null;
   plan: Plan | null;
@@ -194,13 +201,43 @@ function readExercise(id: string, data: Record<string, unknown>): Exercise {
   };
 }
 
+/** Protein per 100 g is required; the others stay null when they were never entered. */
+function readNutrition(data: Record<string, unknown>): Nutrition | null {
+  const proteinPer100g = number(data.proteinPer100g);
+  if (proteinPer100g === null) return null;
+  return {
+    proteinPer100g,
+    kcalPer100g: number(data.kcalPer100g),
+    carbsPer100g: number(data.carbsPer100g),
+    fatPer100g: number(data.fatPer100g),
+  };
+}
+
+const nutritionOf = ({ proteinPer100g, kcalPer100g, carbsPer100g, fatPer100g }: Nutrition): Nutrition => ({
+  proteinPer100g,
+  kcalPer100g,
+  carbsPer100g,
+  fatPer100g,
+});
+
+function readFood(id: string, data: Record<string, unknown>): Food {
+  return {
+    id,
+    name: text(data.name),
+    ...(readNutrition(data) ?? { proteinPer100g: 0, kcalPer100g: null, carbsPer100g: null, fatPer100g: null }),
+    favorite: data.favorite === true,
+    lastUsed: number(data.lastUsed),
+    barcode: text(data.barcode) || null,
+  };
+}
+
 function readMealItems(value: unknown): MealItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
     const grams = number(item?.grams);
-    const proteinPer100g = number(item?.proteinPer100g);
-    if (grams === null || proteinPer100g === null) return [];
-    return [{ foodId: text(item.foodId), name: text(item.name), proteinPer100g, grams }];
+    const nutrition = item && typeof item === 'object' ? readNutrition(item) : null;
+    if (grams === null || nutrition === null) return [];
+    return [{ foodId: text(item.foodId), name: text(item.name), ...nutrition, grams }];
   });
 }
 
@@ -246,7 +283,14 @@ function readWorkout(date: string, data: Record<string, unknown>): Workout {
     .filter((entry) => entry.sets.length > 0)
     .sort((a, b) => a.order - b.order);
   const label = text(data.routineName) || (isDayType(data.dayType) ? DAY_LABELS[data.dayType] : 'Workout');
-  return { date, label, routineId: text(data.routineId) || null, exercises };
+  return {
+    date,
+    label,
+    routineId: text(data.routineId) || null,
+    exercises,
+    startedAt: number(data.startedAt),
+    finishedAt: number(data.finishedAt),
+  };
 }
 
 const number = (value: unknown): number | null =>
@@ -258,10 +302,10 @@ function readEntries(value: unknown): FoodEntry[] {
   return Object.entries(value as Record<string, Record<string, unknown> | null>)
     .flatMap(([id, entry]) => {
       const grams = number(entry?.grams);
-      const proteinPer100g = number(entry?.proteinPer100g);
-      if (!entry || grams === null || proteinPer100g === null) return [];
+      const nutrition = entry ? readNutrition(entry) : null;
+      if (!entry || grams === null || nutrition === null) return [];
       const name = text(entry.name);
-      return [{ id, foodId: text(entry.foodId), name, proteinPer100g, grams, at: number(entry.at) ?? 0 }];
+      return [{ id, foodId: text(entry.foodId), name, ...nutrition, grams, at: number(entry.at) ?? 0 }];
     })
     .sort((a, b) => a.at - b.at);
 }
@@ -278,6 +322,7 @@ export class ForgeData {
   #stopHistory: Unsubscribe | null = null;
   #seeded = false;
   #seededPlan = false;
+  #filledStarters = false;
   #planMissing = false;
   #exercisesFromServer = false;
   #timer: ReturnType<typeof setInterval>;
@@ -295,6 +340,7 @@ export class ForgeData {
       meals: [],
       day: { exists: false, entries: [], bodyWeightKg: null, water: 0, creatine: false, measurements: {} },
       eaten: 0,
+      totals: totals([]),
       target: null,
       remaining: null,
       plan: null,
@@ -322,6 +368,7 @@ export class ForgeData {
             weightKg: number(data.weightKg),
             restSeconds: number(data.restSeconds) ?? REST_SECONDS.default,
             waterGoal: number(data.waterGoal) ?? WATER.goalDefault,
+            calorieGoal: number(data.calorieGoal),
           };
           this.#loaded.add('profile');
           this.#update({ profile });
@@ -334,20 +381,11 @@ export class ForgeData {
         (snapshot) => {
           this.#track('foods', snapshot.metadata.hasPendingWrites);
           const foods = snapshot.docs
-            .map((food) => {
-              const data = food.data();
-              return {
-                id: food.id,
-                name: text(data.name),
-                proteinPer100g: number(data.proteinPer100g) ?? 0,
-                favorite: data.favorite === true,
-                lastUsed: number(data.lastUsed),
-          barcode: text(data.barcode) || null,
-              };
-            })
+            .map((food) => readFood(food.id, food.data()))
             .sort((a, b) => a.name.localeCompare(b.name));
           this.#loaded.add('foods');
           this.#update({ foods });
+          if (!snapshot.metadata.fromCache) this.#fillStarterMacros(snapshot.docs);
         },
         (error) => this.#fail(error),
       ),
@@ -435,7 +473,7 @@ export class ForgeData {
   logFood(food: Food, grams: number): void {
     const id = crypto.randomUUID();
     const at = Date.now();
-    const entry = { foodId: food.id, name: food.name, proteinPer100g: food.proteinPer100g, grams, at };
+    const entry = { foodId: food.id, name: food.name, ...nutritionOf(food), grams, at };
     this.#run(setDoc(this.#dayRef(), { entries: { [id]: entry }, ...this.#targetField() }, { merge: true }));
     this.#run(updateDoc(doc(this.#foodsRef(), food.id), { lastUsed: at }));
   }
@@ -470,7 +508,7 @@ export class ForgeData {
   }
 
   /** Creates a food when no ID is given. Returns the food's ID. A barcode is only set on new foods. */
-  saveFood(fields: { name: string; proteinPer100g: number }, id?: string, barcode: string | null = null): string {
+  saveFood(fields: { name: string } & Nutrition, id?: string, barcode: string | null = null): string {
     if (id) {
       this.#run(updateDoc(doc(this.#foodsRef(), id), fields));
       return id;
@@ -505,11 +543,11 @@ export class ForgeData {
   /** Saves today's food log as a meal. Returns the meal's ID. */
   saveMealFromToday(name: string): string {
     const ref = doc(this.#mealsRef());
-    const items = this.#state.day.entries.map(({ foodId, name, proteinPer100g, grams }) => ({
-      foodId,
-      name,
-      proteinPer100g,
-      grams,
+    const items = this.#state.day.entries.map((entry) => ({
+      foodId: entry.foodId,
+      name: entry.name,
+      ...nutritionOf(entry),
+      grams: entry.grams,
     }));
     this.#run(setDoc(ref, { name, items }));
     return ref.id;
@@ -556,6 +594,7 @@ export class ForgeData {
             return {
               date: entry.id,
               eaten: totalProtein(day.entries),
+              kcal: totals(day.entries).kcal,
               target: number(data.proteinTarget),
               bodyWeightKg: day.bodyWeightKg,
               measurements: day.measurements,
@@ -566,6 +605,19 @@ export class ForgeData {
       },
       (error) => this.#fail(error),
     );
+  }
+
+  setCalorieGoal(calorieGoal: number | null): void {
+    this.#run(setDoc(this.#profileRef(), { calorieGoal }, { merge: true }));
+  }
+
+  /** Marks today's workout as done now. Logging another set reopens it. */
+  finishWorkout(): void {
+    const workout = this.#state.workout;
+    if (!workout) return;
+    const finishedAt = Date.now();
+    this.#run(setDoc(this.#workoutRef(), { finishedAt }, { merge: true }));
+    this.#setLocalWorkout({ ...workout, finishedAt });
   }
 
   setWaterGoal(waterGoal: number): void {
@@ -593,23 +645,13 @@ export class ForgeData {
       profile: profile.exists() ? state.profile : null,
       split: null,
       plan: plan.exists() ? readPlan(plan.data()) : null,
-      foods: foods.docs.map((food) => {
-        const data = food.data();
-        return {
-          id: food.id,
-          name: text(data.name),
-          proteinPer100g: number(data.proteinPer100g) ?? 0,
-          favorite: data.favorite === true,
-          lastUsed: number(data.lastUsed),
-          barcode: text(data.barcode) || null,
-        };
-      }),
+      foods: foods.docs.map((food) => readFood(food.id, food.data())),
       meals: meals.docs.map((meal) => ({ id: meal.id, name: text(meal.data().name), items: readMealItems(meal.data().items) })),
       days: days.docs.map((day) => {
         const { entries, bodyWeightKg, water, creatine, measurements } = readDay(true, day.data());
         return {
           date: day.id,
-          entries: entries.map(({ id, foodId, name, proteinPer100g, grams, at }) => ({ id, foodId, name, proteinPer100g, grams, at })),
+          entries: entries.map((entry) => ({ id: entry.id, foodId: entry.foodId, name: entry.name, ...nutritionOf(entry), grams: entry.grams, at: entry.at })),
           proteinTarget: number(day.data().proteinTarget),
           bodyWeightKg,
           water,
@@ -620,9 +662,11 @@ export class ForgeData {
       exercises: exercises.docs.map((exercise) => readExercise(exercise.id, exercise.data())),
       workouts: workouts.docs.map((workout) => {
         const data = workout.data();
-        const { date, routineId, exercises: list } = readWorkout(workout.id, data);
+        const { date, routineId, exercises: list, startedAt, finishedAt } = readWorkout(workout.id, data);
         return {
           date,
+          startedAt,
+          finishedAt,
           dayType: isDayType(data.dayType) ? data.dayType : null,
           routineId,
           routineName: text(data.routineName) || null,
@@ -647,10 +691,11 @@ export class ForgeData {
       const map = Object.fromEntries(entries.map(({ id, ...entry }) => [id, entry]));
       writes.push([user('days', date), { ...day, entries: map }]);
     }
-    for (const { date, dayType, routineId, routineName, exercises } of backup.workouts) {
+    for (const { date, dayType, routineId, routineName, exercises, startedAt, finishedAt } of backup.workouts) {
       const map = Object.fromEntries(exercises.map(({ exerciseId, ...entry }) => [exerciseId, entry]));
       const label = { ...(dayType ? { dayType } : {}), ...(routineName ? { routineId, routineName } : {}) };
-      writes.push([user('workouts', date), { date, ...label, exercises: map }]);
+      const times = { ...(startedAt !== null ? { startedAt } : {}), ...(finishedAt !== null ? { finishedAt } : {}) };
+      writes.push([user('workouts', date), { date, ...label, ...times, exercises: map }]);
     }
     // Firestore allows at most 500 writes in one batch.
     for (let i = 0; i < writes.length; i += 450) {
@@ -841,10 +886,15 @@ export class ForgeData {
     const routine = this.#state.routine;
     const routineId = workout ? workout.routineId : (routine?.id ?? null);
     const label = workout?.label ?? routine?.name ?? 'Extra workout';
+    const startedAt = workout?.startedAt ?? Date.now();
+    const times = {
+      ...(workout?.startedAt ? {} : { startedAt }),
+      ...(workout?.finishedAt ? { finishedAt: deleteField() } : {}),
+    };
     this.#run(
       setDoc(
         this.#workoutRef(),
-        { date: today, routineId, routineName: label, exercises: { [exerciseId]: { name, order, sets } } },
+        { date: today, routineId, routineName: label, ...times, exercises: { [exerciseId]: { name, order, sets } } },
         { merge: true },
       ),
     );
@@ -855,6 +905,8 @@ export class ForgeData {
       label,
       routineId,
       exercises: [...others, entry].sort((a, b) => a.order - b.order),
+      startedAt,
+      finishedAt: null,
     });
   }
 
@@ -899,6 +951,7 @@ export class ForgeData {
       weightKg: null,
       restSeconds: REST_SECONDS.default,
       waterGoal: WATER.goalDefault,
+      calorieGoal: null,
     });
     for (const food of STARTER_FOODS) {
       batch.set(doc(this.#foodsRef(), starterFoodId(food.name)), {
@@ -928,6 +981,25 @@ export class ForgeData {
     this.#run(batch.commit());
   }
 
+  /**
+   * Starter foods saved before calories were tracked get the typical calories, carbs and fat.
+   * Only foods still under their starter name and never given those values are touched.
+   */
+  #fillStarterMacros(docs: { id: string; data: () => Record<string, unknown> }[]): void {
+    if (this.#filledStarters) return;
+    this.#filledStarters = true;
+    const batch = writeBatch(getServices().db);
+    let count = 0;
+    for (const food of STARTER_FOODS) {
+      const stored = docs.find((d) => d.id === starterFoodId(food.name))?.data();
+      if (!stored || stored.name !== food.name || 'kcalPer100g' in stored) continue;
+      const { kcalPer100g, carbsPer100g, fatPer100g } = food;
+      batch.set(doc(this.#foodsRef(), starterFoodId(food.name)), { kcalPer100g, carbsPer100g, fatPer100g }, { merge: true });
+      count += 1;
+    }
+    if (count > 0) this.#run(batch.commit());
+  }
+
   #track(source: Source, pending: boolean): void {
     if (pending) this.#pending.add(source);
     else this.#pending.delete(source);
@@ -937,7 +1009,8 @@ export class ForgeData {
     const next = { ...this.#state, ...patch };
     next.ready = this.#loaded.size === SOURCES;
     next.syncing = this.#pending.size > 0;
-    next.eaten = totalProtein(next.day.entries);
+    next.totals = totals(next.day.entries);
+    next.eaten = next.totals.protein;
     next.target = next.profile?.weightKg
       ? proteinTarget(next.profile.weightKg, next.profile.proteinFactor)
       : null;

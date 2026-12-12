@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { lookupBarcode, type Lookup } from '../lib/barcode/barcode';
+  import { NUTRITION_LIMITS, per100g } from '../lib/calc/nutrition';
   import { oneDecimal, per100gFromServing } from '../lib/calc/protein';
   import { LIMITS, readName, readNumber } from '../lib/calc/validate';
   import type { Food, ForgeData } from '../lib/data/forgeData';
@@ -29,6 +30,11 @@
   const code = untrack(() => (original ? original.barcode : barcode));
   let nameText = $state(untrack(() => original?.name ?? initialName));
   let proteinText = $state(original ? String(original.proteinPer100g) : '');
+  const start = (value: number | null | undefined) => (value == null ? '' : String(value));
+  // Calories, carbs and fat in whichever unit the label uses: per 100 g or per serving.
+  let kcalText = $state(start(original?.kcalPer100g));
+  let carbsText = $state(start(original?.carbsPer100g));
+  let fatText = $state(start(original?.fatPer100g));
   let tried = $state(false);
   let confirmingDelete = $state(false);
   let lookup = $state<Lookup | 'looking' | null>(null);
@@ -47,6 +53,20 @@
       : null,
   );
   const protein = $derived(perServing ? fromServing : readNumber(proteinText, LIMITS.proteinPer100g));
+
+  /** Empty is fine (not entered); anything typed must be a number in range. Undefined means invalid. */
+  function optional(text: string, key: 'kcalPer100g' | 'carbsPer100g' | 'fatPer100g'): number | null | undefined {
+    if (text.trim() === '') return null;
+    const range = NUTRITION_LIMITS[key];
+    if (!perServing) return readNumber(text, range) ?? undefined;
+    if (serving === null) return undefined;
+    const value = readNumber(text, { min: 0, max: (range.max * serving) / 100 });
+    return value === null ? undefined : per100g(value, serving);
+  }
+  const kcal = $derived(optional(kcalText, 'kcalPer100g'));
+  const carbs = $derived(optional(carbsText, 'carbsPer100g'));
+  const fat = $derived(optional(fatText, 'fatPer100g'));
+  const extrasOk = $derived(kcal !== undefined && carbs !== undefined && fat !== undefined);
 
   const LOOKUP_NOTES: Record<Lookup['status'], string> = {
     found: 'Found on Open Food Facts. Check the name and protein against the label before saving: their values can be wrong.',
@@ -74,6 +94,9 @@
       // Never overwrite what you already typed while the lookup ran.
       if (result.name && nameText.trim() === '') nameText = result.name;
       if (result.proteinPer100g !== null && proteinText.trim() === '') proteinText = String(result.proteinPer100g);
+      if (result.kcalPer100g !== null && kcalText.trim() === '') kcalText = String(result.kcalPer100g);
+      if (result.carbsPer100g !== null && carbsText.trim() === '') carbsText = String(result.carbsPer100g);
+      if (result.fatPer100g !== null && fatText.trim() === '') fatText = String(result.fatPer100g);
     });
     return () => {
       cancelled = true;
@@ -83,8 +106,8 @@
   function submit(event: SubmitEvent) {
     event.preventDefault();
     tried = true;
-    if (name === null || protein === null) return;
-    const fields = { name, proteinPer100g: protein };
+    if (name === null || protein === null || !extrasOk) return;
+    const fields = { name, proteinPer100g: protein, kcalPer100g: kcal ?? null, carbsPer100g: carbs ?? null, fatPer100g: fat ?? null };
     const savedId = data.saveFood(fields, original?.id, code);
     const saved = original
       ? { ...original, ...fields }
@@ -165,6 +188,33 @@
       </p>
     {/if}
 
+    <fieldset>
+      <legend>Calories, carbs and fat {perServing ? 'per serving' : 'per 100 g'} (optional)</legend>
+      <div class="three">
+        <div class="field">
+          <label for="{id}-kcal">Calories</label>
+          <input id="{id}-kcal" inputmode="decimal" autocomplete="off" aria-invalid={tried && kcal === undefined} bind:value={kcalText} />
+        </div>
+        <div class="field">
+          <label for="{id}-carbs">Carbs g</label>
+          <input id="{id}-carbs" inputmode="decimal" autocomplete="off" aria-invalid={tried && carbs === undefined} bind:value={carbsText} />
+        </div>
+        <div class="field">
+          <label for="{id}-fat">Fat g</label>
+          <input id="{id}-fat" inputmode="decimal" autocomplete="off" aria-invalid={tried && fat === undefined} bind:value={fatText} />
+        </div>
+      </div>
+      <p class:error={tried && !extrasOk} class:muted={!tried || extrasOk}>
+        {#if tried && !extrasOk}
+          {perServing && serving === null
+            ? 'Enter the serving size first, or leave these empty.'
+            : 'Use numbers up to 900 kcal and 100 g of carbs or fat per 100 g, or leave them empty.'}
+        {:else}
+          Leave empty if the label doesn't show them. Calories are kcal, not kJ.
+        {/if}
+      </p>
+    </fieldset>
+
     <button type="submit" class="primary">{original ? 'Save food' : 'Add food'}</button>
 
     {#if original && !confirmingDelete}
@@ -185,6 +235,12 @@
     grid-template-columns: 1fr 1fr;
     align-items: end;
     gap: 12px;
+  }
+
+  .three {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .note {

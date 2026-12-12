@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { formatKcal, NUTRITION_LIMITS } from '../lib/calc/nutrition';
   import { MAX_FACTOR, MIN_FACTOR } from '../lib/calc/protein';
-  import { REST_SECONDS } from '../lib/calc/validate';
+  import { LIMITS, readNumber, readWhole, REST_SECONDS } from '../lib/calc/validate';
   import { WATER } from '../lib/backup/backup';
   import BackupCard from '../components/BackupCard.svelte';
   import { hasUnsyncedChanges, signOutAndClear } from '../lib/data/auth';
@@ -25,6 +26,42 @@
   } = $props();
 
   const factor = $derived(forge.profile?.proteinFactor ?? 1.6);
+
+  let weightText = $state('');
+  let weightTried = $state(false);
+  let weightSaved = $state('');
+  const weight = $derived(readNumber(weightText, LIMITS.weightKg));
+  const weightError = $derived(weightTried && weight === null);
+  const weightNote = $derived.by(() => {
+    if (forge.day.bodyWeightKg) return `${forge.day.bodyWeightKg} kg logged today.`;
+    if (forge.profile?.weightKg) return `Last logged: ${forge.profile.weightKg} kg. Weigh in each morning for a steady trend.`;
+    return 'Not logged yet. Your protein target is based on it.';
+  });
+
+  function saveWeight(event: SubmitEvent) {
+    event.preventDefault();
+    weightTried = true;
+    if (weight === null) return;
+    data.setWeight(weight);
+    weightSaved = `Saved ${weight} kg for today.`;
+    weightText = '';
+    weightTried = false;
+  }
+
+  const calorieGoal = $derived(forge.profile?.calorieGoal ?? null);
+  let kcalText = $state('');
+  let kcalTried = $state(false);
+  const kcal = $derived(readWhole(kcalText, NUTRITION_LIMITS.calorieGoal));
+  const kcalError = $derived(kcalTried && kcal === null);
+
+  function saveCalories(event: SubmitEvent) {
+    event.preventDefault();
+    kcalTried = true;
+    if (kcal === null) return;
+    data.setCalorieGoal(kcal);
+    kcalText = '';
+    kcalTried = false;
+  }
 
   function stepFactor(change: number) {
     const next = Math.round((factor + change) * 10) / 10;
@@ -95,6 +132,31 @@
     <button type="button" onclick={onclose}>Done</button>
   </header>
 
+  <section class="card" aria-labelledby="weight-heading">
+    <h2 id="weight-heading">Body weight</h2>
+    <p class="muted">{weightNote}</p>
+    <form novalidate onsubmit={saveWeight}>
+      <label for="weight">Today's weight in kg</label>
+      <div class="entry">
+        <input
+          id="weight"
+          inputmode="decimal"
+          autocomplete="off"
+          enterkeyhint="done"
+          aria-invalid={weightError}
+          aria-describedby={weightError ? 'weight-error' : undefined}
+          bind:value={weightText}
+        />
+        <button type="submit">Save</button>
+      </div>
+      {#if weightError}
+        <p id="weight-error" class="error">Enter a weight from 25 to 300 kg.</p>
+      {:else if weightSaved}
+        <p role="status" class="muted">{weightSaved}</p>
+      {/if}
+    </form>
+  </section>
+
   <section class="card" aria-labelledby="factor-heading">
     <h2 id="factor-heading">Protein target</h2>
     <p class="muted">Grams of protein per kg of body weight, from 1.4 to 2.0.</p>
@@ -116,8 +178,38 @@
     <p>
       {forge.target !== null && forge.profile?.weightKg
         ? `${forge.target} g a day at ${forge.profile.weightKg} kg.`
-        : 'Log your body weight on Today to see your target.'}
+        : 'Add your body weight above to see your target.'}
     </p>
+  </section>
+
+  <section class="card" aria-labelledby="kcal-heading">
+    <h2 id="kcal-heading">Calorie goal</h2>
+    <p class="muted">
+      {calorieGoal
+        ? `${formatKcal(calorieGoal)} kcal a day. Today shows how close you are.`
+        : 'No goal set. Today still adds up calories, carbs and fat.'}
+    </p>
+    <form novalidate onsubmit={saveCalories}>
+      <label for="kcal">{calorieGoal ? 'New goal in kcal' : 'Daily goal in kcal'}</label>
+      <div class="entry">
+        <input
+          id="kcal"
+          inputmode="numeric"
+          autocomplete="off"
+          enterkeyhint="done"
+          aria-invalid={kcalError}
+          aria-describedby={kcalError ? 'kcal-error' : undefined}
+          bind:value={kcalText}
+        />
+        <button type="submit">Save</button>
+      </div>
+      {#if kcalError}
+        <p id="kcal-error" class="error">Enter a whole number from 800 to 6000.</p>
+      {/if}
+    </form>
+    {#if calorieGoal}
+      <button type="button" onclick={() => data.setCalorieGoal(null)}>Remove the goal</button>
+    {/if}
   </section>
 
   <section class="card" aria-labelledby="rest-heading">
@@ -219,6 +311,16 @@
 
   p {
     overflow-wrap: anywhere;
+  }
+
+  form {
+    display: grid;
+    gap: 6px;
+  }
+
+  .entry {
+    display: flex;
+    gap: 12px;
   }
 
   .stepper {

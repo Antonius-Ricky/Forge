@@ -8,6 +8,8 @@ import { STARTER_FOODS } from '../../src/lib/seed/foods';
 import { routineOn } from '../../src/lib/calc/plan';
 import { HEVY_PLAN, SEED_EXERCISES } from '../../src/lib/seed/training';
 
+const noMacros = { kcalPer100g: null, carbsPer100g: null, fatPer100g: null };
+
 let data: ForgeData;
 let state: ForgeState;
 
@@ -39,7 +41,8 @@ afterAll(async () => {
 describe('ForgeData on the emulator', () => {
   it('seeds default settings and the starter foods on first sign-in', async () => {
     await until((s) => s.foods.length === STARTER_FOODS.length);
-    expect(state.profile).toEqual({ proteinFactor: 1.6, weightKg: null, restSeconds: 120, waterGoal: 8 });
+    expect(state.profile).toEqual({ proteinFactor: 1.6, weightKg: null, restSeconds: 120, waterGoal: 8, calorieGoal: null });
+    expect(find('Rice, white, cooked')).toMatchObject({ kcalPer100g: 130, carbsPer100g: 28, fatPer100g: 0.3 });
     expect(state.target).toBeNull();
     expect(state.error).toBe('');
   });
@@ -67,13 +70,37 @@ describe('ForgeData on the emulator', () => {
     await until((s) => s.day.entries.length === 0 && s.eaten === 0);
   });
 
+  it('adds up calories, carbs and fat, copies them into entries and meals, and saves a calorie goal', async () => {
+    data.logFood(find('Rice, white, cooked'), 200);
+    const own = data.saveFood({ name: 'Label-less snack', proteinPer100g: 5, kcalPer100g: null, carbsPer100g: null, fatPer100g: null });
+    await until((s) => s.foods.some((f) => f.id === own));
+    data.logFood(state.foods.find((f) => f.id === own)!, 100);
+    await until((s) => s.day.entries.length === 2);
+    expect(state.totals).toMatchObject({ kcal: 260, missing: 1 });
+    expect(state.totals.carbs).toBeCloseTo(56);
+    expect(state.day.entries[0]).toMatchObject({ kcalPer100g: 130, carbsPer100g: 28, fatPer100g: 0.3 });
+
+    const mealId = data.saveMealFromToday('Rice and snack');
+    await until((s) => s.meals.some((m) => m.id === mealId));
+    expect(state.meals.find((m) => m.id === mealId)!.items[0]).toMatchObject({ kcalPer100g: 130 });
+    data.deleteMeal(mealId);
+    data.deleteFood(own);
+    for (const entry of state.day.entries) data.removeEntry(entry.id);
+    await until((s) => s.day.entries.length === 0 && !s.meals.some((m) => m.id === mealId));
+
+    data.setCalorieGoal(2400);
+    await until((s) => s.profile?.calorieGoal === 2400);
+    data.setCalorieGoal(null);
+    await until((s) => s.profile?.calorieGoal === null);
+  });
+
   it('adds, edits, favorites and deletes your own food without changing logged entries', async () => {
-    const id = data.saveFood({ name: 'Kenkey', proteinPer100g: 3 });
+    const id = data.saveFood({ name: 'Kenkey', proteinPer100g: 3, ...noMacros });
     await until((s) => s.foods.some((food) => food.id === id));
     data.logFood(find('Kenkey'), 300);
     await until((s) => s.day.entries.length === 1);
 
-    data.saveFood({ name: 'Kenkey ball', proteinPer100g: 4 }, id);
+    data.saveFood({ name: 'Kenkey ball', proteinPer100g: 4, ...noMacros }, id);
     data.toggleFavorite(find('Kenkey'));
     await until((s) => s.foods.some((food) => food.name === 'Kenkey ball' && food.favorite));
     expect(state.day.entries[0]).toMatchObject({ name: 'Kenkey', proteinPer100g: 3, grams: 300 });
@@ -124,6 +151,33 @@ describe('ForgeData on the emulator', () => {
     await until((s) => s.workout === null && !s.workouts.some((w) => w.date === s.today));
   });
 
+  it('times a workout from the first set, finishes it, and reopens it when another set is logged', async () => {
+    const bench = state.exercises.find((e) => e.id === 'ex-bench-press')!;
+    const before = Date.now();
+    data.addSet(bench, { kg: 60, reps: 10 });
+    await until((s) => s.workout !== null);
+    const startedAt = state.workout!.startedAt!;
+    expect(startedAt).toBeGreaterThanOrEqual(before);
+    data.addSet(bench, { kg: 60, reps: 9 });
+    await until((s) => s.workout?.exercises[0]?.sets.length === 2);
+    expect(state.workout!.startedAt).toBe(startedAt);
+
+    data.finishWorkout();
+    await until((s) => s.workout?.finishedAt !== null && !s.syncing);
+    // Reload from the database to see what was stored.
+    const { auth } = getServices();
+    data.dispose();
+    data = new ForgeData(auth.currentUser!.uid, (next) => (state = next));
+    state = data.state;
+    await until((s) => s.ready && s.workout?.finishedAt != null);
+    expect(state.workout!.startedAt).toBe(startedAt);
+
+    data.addSet(bench, { kg: 60, reps: 8 });
+    await until((s) => s.workout?.finishedAt === null && !s.syncing);
+    for (let i = 0; i < 3; i++) data.removeSet('ex-bench-press', 0);
+    await until((s) => s.workout === null);
+  });
+
   it('creates an exercise, edits routines and the week, and deletes a routine', async () => {
     const id = data.saveExercise({ name: 'Dips', repMin: 6, repMax: 12, stepKg: 2.5, libraryId: 'Dips_-_Triceps_Version' });
     const push = state.plan!.routines.find((r) => r.id === 'r-push')!;
@@ -144,9 +198,9 @@ describe('ForgeData on the emulator', () => {
   });
 
   it('saves a scanned food with its barcode, and keeps it when the food is edited', async () => {
-    const id = data.saveFood({ name: 'Skyr', proteinPer100g: 11 }, undefined, '5000112637922');
+    const id = data.saveFood({ name: 'Skyr', proteinPer100g: 11, ...noMacros }, undefined, '5000112637922');
     await until((s) => s.foods.some((f) => f.id === id && f.barcode === '5000112637922'));
-    data.saveFood({ name: 'Skyr, plain', proteinPer100g: 11 }, id);
+    data.saveFood({ name: 'Skyr, plain', proteinPer100g: 11, ...noMacros }, id);
     await until((s) => s.foods.some((f) => f.id === id && f.name === 'Skyr, plain'));
     expect(state.foods.find((f) => f.id === id)?.barcode).toBe('5000112637922');
     expect(find('Egg, whole').barcode).toBeNull();
@@ -203,7 +257,7 @@ describe('ForgeData on the emulator', () => {
     const meal = state.meals[0];
     data.deleteMeal(meal.id);
     data.setWater(7);
-    const newer = data.saveFood({ name: 'Added after export', proteinPer100g: 10 });
+    const newer = data.saveFood({ name: 'Added after export', proteinPer100g: 10, ...noMacros });
     await until((s) => !s.meals.some((m) => m.id === meal.id) && s.day.water === 7);
 
     data.importBackup(parsed.backup);
@@ -215,15 +269,29 @@ describe('ForgeData on the emulator', () => {
     await until((s) => !s.syncing);
     const { db, auth } = getServices();
     const uid = auth.currentUser!.uid;
+    // Stop the running copy first, or it would see the plan go missing and seed it straight back.
+    data.dispose();
     await deleteDoc(doc(db, 'users', uid, 'settings', 'plan'));
     await setDoc(doc(db, 'users', uid, 'exercises', 'ex-bench-press'), { name: 'My bench', repMin: 5, repMax: 5, stepKg: 2.5 });
     await deleteDoc(doc(db, 'users', uid, 'exercises', 'ex-hammer-curl'));
-    data.dispose();
     data = new ForgeData(uid, (next) => (state = next));
     state = data.state;
     await until((s) => s.plan !== null && s.exercises.some((e) => e.id === 'ex-hammer-curl'));
     await until((s) => s.exercises.find((e) => e.id === 'ex-bench-press')?.libraryId === 'Barbell_Bench_Press_-_Medium_Grip');
     expect(state.exercises.find((e) => e.id === 'ex-bench-press')).toMatchObject({ name: 'My bench', repMin: 5 });
+  });
+
+  it('fills calories, carbs and fat into starter foods saved before they were tracked, leaving edited ones alone', async () => {
+    await until((s) => !s.syncing);
+    const { db, auth } = getServices();
+    const uid = auth.currentUser!.uid;
+    data.dispose();
+    await setDoc(doc(db, 'users', uid, 'foods', 'seed-oats-dry'), { name: 'Oats, dry', proteinPer100g: 13, favorite: false, lastUsed: null });
+    await setDoc(doc(db, 'users', uid, 'foods', 'seed-almonds'), { name: 'My almonds', proteinPer100g: 20, favorite: false, lastUsed: null });
+    data = new ForgeData(uid, (next) => (state = next));
+    state = data.state;
+    await until((s) => s.foods.find((f) => f.id === 'seed-oats-dry')?.kcalPer100g === 389);
+    expect(state.foods.find((f) => f.id === 'seed-almonds')).toMatchObject({ name: 'My almonds', kcalPer100g: null });
   });
 
   it('finishes syncing every change', async () => {

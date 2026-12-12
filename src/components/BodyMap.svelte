@@ -11,6 +11,18 @@
     const bin = [...BINS].reverse().find((b) => sets >= b.min);
     return bin ? bin.color : null;
   }
+
+  /** Muscles cool down like worked metal: glowing while tired, dim while recovering. */
+  export const RECOVERY_COLORS = {
+    tired: '#FF7A1A',
+    recovering: '#9A4A16',
+    ready: '#4A3D36',
+  } as const;
+
+  export interface LegendItem {
+    label: string;
+    color: string;
+  }
 </script>
 
 <script lang="ts">
@@ -18,17 +30,28 @@
   // Anatomical drawing from react-native-body-highlighter (MIT); see src/lib/seed/bodyMap.LICENSE.txt.
   import body from '../lib/seed/bodyMap.json';
 
-  let { sets }: { sets: Record<Muscle, number> } = $props();
+  let {
+    colors,
+    legend,
+    label,
+    blank = 'None',
+  }: {
+    colors: Partial<Record<Muscle, string | null>>;
+    legend: readonly LegendItem[];
+    label: string;
+    /** Legend text for muscles without a colour; empty hides it. */
+    blank?: string;
+  } = $props();
 
   type Shape = { muscle: string | null; d: string };
   const views: { key: 'front' | 'back'; label: string; viewBox: string; shapes: Shape[]; outline: string }[] = [
     { key: 'front', label: 'Front', viewBox: '0 150 724 1215', shapes: body.front, outline: body.outline.front },
     { key: 'back', label: 'Back', viewBox: '724 150 724 1215', shapes: body.back, outline: body.outline.back },
   ];
-  const fill = (muscle: string | null) => (muscle ? binColor(sets[muscle as Muscle] ?? 0) : null);
+  const fill = (muscle: string | null) => (muscle ? (colors[muscle as Muscle] ?? null) : null);
 </script>
 
-<div class="map" role="img" aria-label="Body map of sets per muscle. The same numbers are listed below.">
+<div class="map" role="img" aria-label={label}>
   {#each views as view (view.key)}
     <figure>
       <svg viewBox={view.viewBox} aria-hidden="true">
@@ -44,8 +67,8 @@
 </div>
 
 <ul class="legend" aria-hidden="true">
-  <li><span class="swatch none"></span>None</li>
-  {#each BINS as bin (bin.min)}<li><span class="swatch" style:background={bin.color}></span>{bin.label}</li>{/each}
+  {#if blank}<li><span class="swatch none"></span>{blank}</li>{/if}
+  {#each legend as item (item.label)}<li><span class="swatch" style:background={item.color}></span>{item.label}</li>{/each}
 </ul>
 
 <style>
@@ -73,20 +96,22 @@
     height: auto;
   }
 
+  /* Muscles are separated by thin gaps in the background colour, so each one reads on its own. */
   path {
-    stroke: #6b5a50;
-    stroke-width: 1.4;
+    stroke: var(--bg);
+    stroke-width: 1.6;
+    stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
 
-  /* Untrained muscles and the rest of the body stay dark, drawn by their outlines. */
   path.part {
-    fill: #241d1a;
+    fill: #2c2420;
   }
 
   path.outline {
     fill: none;
-    stroke: #8a7568;
+    stroke: #d9c8bc;
+    stroke-width: 1.2;
   }
 
   figcaption {
@@ -119,6 +144,6 @@
 
   .swatch.none {
     border: 1px solid #6b5a50;
-    background: #241d1a;
+    background: #2c2420;
   }
 </style>

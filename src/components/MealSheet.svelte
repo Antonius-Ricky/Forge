@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatKcal, totals } from '../lib/calc/nutrition';
   import { oneDecimal, proteinGrams, totalProtein } from '../lib/calc/protein';
   import type { ForgeData, ForgeState, Meal } from '../lib/data/forgeData';
   import Sheet from './Sheet.svelte';
@@ -29,6 +30,9 @@
     <p class="muted">This meal was deleted.</p>
   {:else}
     <p><span class="figure total">{oneDecimal(totalProtein(meal.items))} g</span> <span class="muted">protein</span></p>
+    <p class="muted">
+      {formatKcal(totals(meal.items).kcal)} kcal, {Math.round(totals(meal.items).carbs)} g carbs, {Math.round(totals(meal.items).fat)} g fat
+    </p>
     {#if meal.items.length === 0}
       <p class="muted">This meal has no foods left.</p>
     {:else}

@@ -9,8 +9,8 @@ It installs on an iPhone Home Screen like an app, works as a website on any comp
 
 <p>
   <img src="docs/screenshots/02-today-rest-day.png" width="240" alt="Today screen: greeting, week strip, rest-day card with the lava anvil, protein progress">
-  <img src="docs/screenshots/05-workout.png" width="240" alt="Workout screen: today's routine with an exercise card, last session and a new record">
-  <img src="docs/screenshots/08-muscles-worked.png" width="240" alt="Muscles worked: set totals and a front and back body map shaded by sets this week">
+  <img src="docs/screenshots/11-recovery.png" width="240" alt="Muscle recovery: a front and back body map with tired muscles glowing orange, recovering ones dim, and the day each is ready">
+  <img src="docs/screenshots/12-workout-summary.png" width="240" alt="Workout summary: time, sets, volume, a new record and each lift compared with last time">
 </p>
 
 > Screenshots use demo data: eight weeks of training on the weekly plan, with food, water and weigh-ins.
@@ -21,15 +21,18 @@ It installs on an iPhone Home Screen like an app, works as a website on any comp
 
 - Greeting, the date and a week strip: tap any day to see what was planned or trained.
 - Today's workout at a glance, with exercise photos. On rest days, an animated lava anvil.
-- Protein eaten against a daily target (body weight × a factor from 1.4 to 2.0), and how much is left.
-- Water glasses, creatine taken, and today's body weight.
+- Protein eaten against a daily target (body weight × a factor from 1.4 to 2.0), and how much is left, with today's calories, carbs and fat beside it.
+- Muscle recovery: a front and back body map that glows on muscles still tired from recent sets, dims as they recover and cools when they are ready. Each one lists the day it is ready, and a note appears when today's routine hits a tired muscle.
+- This week so far: workouts done, volume against last week by the same day, days the protein target was hit, and the body-weight trend.
+- Water glasses and creatine taken.
 
 ### Food
 
-- Log any food by grams. Protein is worked out as grams × protein per 100 g ÷ 100.
-- About 30 common starter foods, your own foods, favorites, recents and saved meals.
+- Log any food by grams. Protein, calories, carbs and fat are worked out from the per 100 g values: grams × value ÷ 100.
+- Calories, carbs and fat are optional per food, so a label with only protein still works. An optional daily calorie goal lives in Settings.
+- About 30 common starter foods with typical values, your own foods, favorites, recents and saved meals.
 - "Close the gap": foods and amounts that would cover the protein still missing today.
-- Barcode scanning with the camera, or by typing the digits. New products are looked up on Open Food Facts; a scanned food opens instantly the next time, even offline.
+- Barcode scanning with the camera, or by typing the digits. New products are looked up on Open Food Facts, which fills in protein, calories, carbs and fat when it has them; a scanned food opens instantly the next time, even offline.
 - Labels can be entered per 100 g or per serving (the "takaran saji" on Indonesian labels).
 
 ### Workout
@@ -38,6 +41,7 @@ It installs on an iPhone Home Screen like an app, works as a website on any comp
 - Photos of the start and end position, step-by-step instructions and the muscles worked, for 40 common exercises.
 - Last session's numbers, a next-weight hint (double progression) and a record alert when you beat your best.
 - A rest timer that stays at the top of every screen and keeps the phone awake while it runs.
+- Finish workout: a summary with the time from first set to finish, total sets and volume, new records, and each lift's top set and volume compared with last session.
 - "Not trained lately": main muscles left alone for a week, each with an exercise to add.
 
 ### Progress
@@ -57,12 +61,15 @@ It installs on an iPhone Home Screen like an app, works as a website on any comp
 ### Quick add and more
 
 <p>
+  <img src="docs/screenshots/05-workout.png" width="240" alt="Workout screen: today's routine with an exercise card, last session and a new record">
+  <img src="docs/screenshots/08-muscles-worked.png" width="240" alt="Muscles worked: set totals and a front and back body map shaded by sets this week">
   <img src="docs/screenshots/04-quick-add.png" width="240" alt="Quick add sheet: log food, scan a barcode, open the workout, add water, log body weight">
   <img src="docs/screenshots/06-exercise-guide.png" width="240" alt="Exercise guide: bench press photo, muscles worked and numbered steps">
   <img src="docs/screenshots/01-sign-in.png" width="240" alt="Sign-in screen with the animated lava anvil">
 </p>
 
 - The orange button in the tab bar logs food, scans a barcode, adds water, saves body weight or opens the workout from any screen.
+- Settings holds body weight (which sets the protein target), the protein factor, the calorie goal, rest timer and water goal.
 - Backup export and import as a single file, checked field by field before anything is written.
 - Embers and the dripping anvil stay still when the phone asks for reduced motion, and can be turned off.
 
@@ -144,6 +151,7 @@ Runs Forge against the Firebase emulators. Test data is saved in `.emulator-data
 ## Credits
 
 - Exercise photos and instructions: [Free Exercise DB](https://github.com/yuhonas/free-exercise-db), public domain (Unlicense).
+- Starter food values: typical figures close to [USDA FoodData Central](https://fdc.nal.usda.gov/); packs vary, so each food can be edited.
 - Body map drawing: [react-native-body-highlighter](https://github.com/HichamELBSI/react-native-body-highlighter) by ELABBASSI Hicham, MIT license (copy in `src/lib/seed/bodyMap.LICENSE.txt`).
 - Product names and protein values: [Open Food Facts](https://world.openfoodfacts.org), looked up one barcode at a time.
 - The anvil logo (animated copy in `docs/anvil-animated.svg`), icons and screens were drawn for Forge.

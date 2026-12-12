@@ -4,6 +4,7 @@
   import FoodLogSheet from '../components/FoodLogSheet.svelte';
   import MealSheet from '../components/MealSheet.svelte';
   import SaveMealSheet from '../components/SaveMealSheet.svelte';
+  import { formatKcal, totals } from '../lib/calc/nutrition';
   import { fillSuggestions, oneDecimal, proteinGrams, totalProtein } from '../lib/calc/protein';
   import type { Food, FoodEntry, ForgeData, ForgeState } from '../lib/data/forgeData';
 
@@ -65,7 +66,7 @@
     {#each foods as food (food.id)}
       <li>
         <button type="button" class="row" onclick={() => (open = { kind: 'log', food })}>
-          <span>{food.name}</span>
+          <span>{food.name}{#if food.kcalPer100g !== null}<small>{formatKcal(food.kcalPer100g)} kcal per 100 g</small>{/if}</span>
           <span class="amount">{oneDecimal(food.proteinPer100g)} g per 100 g</span>
         </button>
       </li>
@@ -73,12 +74,18 @@
   </ul>
 {/snippet}
 
-<p class="summary">
-  <span class="figure">{Math.round(forge.eaten)} g</span>
-  <span class="muted">
-    protein today{forge.target !== null ? ` of ${forge.target} g` : ''}
-  </span>
-</p>
+<div class="summary">
+  <p>
+    <span class="figure">{Math.round(forge.eaten)} g</span>
+    <span class="muted">
+      protein today{forge.target !== null ? ` of ${forge.target} g` : ''}
+    </span>
+  </p>
+  <p class="muted">
+    {formatKcal(forge.totals.kcal)} kcal{forge.profile?.calorieGoal ? ` of ${formatKcal(forge.profile.calorieGoal)}` : ''},
+    {Math.round(forge.totals.carbs)} g carbs, {Math.round(forge.totals.fat)} g fat
+  </p>
+</div>
 
 <div class="field">
   <label for="food-search">Find a food</label>
@@ -129,7 +136,7 @@
         {#each forge.day.entries as entry (entry.id)}
           <li>
             <button type="button" class="row" onclick={() => (open = { kind: 'entry', entry })}>
-              <span>{entry.name}<small>{oneDecimal(entry.grams)} g</small></span>
+              <span>{entry.name}<small>{oneDecimal(entry.grams)} g{entry.kcalPer100g !== null ? `, ${formatKcal(proteinGrams(entry.grams, entry.kcalPer100g))} kcal` : ''}</small></span>
               <span class="amount">{oneDecimal(proteinGrams(entry.grams, entry.proteinPer100g))} g protein</span>
             </button>
           </li>
@@ -146,7 +153,7 @@
         {#each forge.meals as meal (meal.id)}
           <li>
             <button type="button" class="row" onclick={() => (open = { kind: 'meal', mealId: meal.id })}>
-              <span>{meal.name}<small>{meal.items.length} foods</small></span>
+              <span>{meal.name}<small>{meal.items.length} foods, {formatKcal(totals(meal.items).kcal)} kcal</small></span>
               <span class="amount">{oneDecimal(totalProtein(meal.items))} g protein</span>
             </button>
           </li>

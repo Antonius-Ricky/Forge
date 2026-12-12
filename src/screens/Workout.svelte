@@ -7,6 +7,7 @@
   import PlanSheet from '../components/PlanSheet.svelte';
   import RoutineSheet from '../components/RoutineSheet.svelte';
   import SetSheet from '../components/SetSheet.svelte';
+  import SummarySheet from '../components/SummarySheet.svelte';
   import { addDays } from '../lib/calc/dates';
   import { exerciseImage, libraryEntry, suggestions, type Suggestion } from '../lib/calc/muscles';
   import { routineOn, WEEKDAYS, weekdayIndex, type PlanItem } from '../lib/calc/plan';
@@ -19,6 +20,7 @@
     | { kind: 'plan' }
     | { kind: 'routine'; routineId: string }
     | { kind: 'extra' }
+    | { kind: 'summary' }
     | { kind: 'guide'; exerciseId: string }
     | { kind: 'set'; exerciseId: string; index: number }
     | { kind: 'exercise'; exercise?: Exercise; routineId: string };
@@ -76,6 +78,13 @@
     data.addExtraToday(exerciseId);
   }
 
+  function finish() {
+    data.finishWorkout();
+    open = { kind: 'summary' };
+  }
+
+  const finishedAt = $derived(forge.workout?.finishedAt ?? null);
+
   function savedExercise(id: string, isNew: boolean, routineId: string) {
     const target = forge.plan?.routines.find((r) => r.id === routineId);
     if (isNew && target) data.saveRoutine({ ...target, items: [...target.items, { exerciseId: id, sets: 3, reps: 8 }] });
@@ -129,6 +138,19 @@
   {routine ? 'Add an exercise to today' : 'Train anyway: add an exercise'}
 </button>
 
+{#if forge.workout && finishedAt}
+  <section class="card done" aria-labelledby="done-heading">
+    <h2 id="done-heading">Workout finished</h2>
+    <p class="muted">
+      At {new Date(finishedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}. Logging another set
+      opens it again.
+    </p>
+    <button type="button" onclick={() => (open = { kind: 'summary' })}>See summary</button>
+  </section>
+{:else if forge.workout}
+  <button type="button" class="primary" onclick={finish}>Finish workout</button>
+{/if}
+
 {#if waiting.length}
   <section class="card" aria-labelledby="waiting-heading">
     <h2 id="waiting-heading">Not trained lately</h2>
@@ -170,6 +192,8 @@
     onclose={() => (open = { kind: 'routine', routineId })}
     onsaved={(id, isNew) => savedExercise(id, isNew, routineId)}
   />
+{:else if open?.kind === 'summary'}
+  <SummarySheet {forge} onclose={() => (open = null)} />
 {:else if open?.kind === 'extra'}
   <AddExtraSheet {data} {forge} {shownIds} onclose={() => (open = null)} />
 {:else if guide}
@@ -200,6 +224,10 @@
 
   .actions button {
     flex: 1 1 140px;
+  }
+
+  .done {
+    border-color: var(--accent);
   }
 
   .suggestion {

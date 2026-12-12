@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { formatKcal, per100g, totals } from './nutrition';
+
+describe('totals', () => {
+  it('adds protein, calories, carbs and fat by grams eaten', () => {
+    const sum = totals([
+      { grams: 200, proteinPer100g: 31, kcalPer100g: 165, carbsPer100g: 0, fatPer100g: 3.6 },
+      { grams: 150, proteinPer100g: 2.7, kcalPer100g: 130, carbsPer100g: 28, fatPer100g: 0.3 },
+    ]);
+    expect(sum.protein).toBeCloseTo(66.05);
+    expect(sum.kcal).toBeCloseTo(525);
+    expect(sum.carbs).toBeCloseTo(42);
+    expect(sum.fat).toBeCloseTo(7.65);
+    expect(sum.missing).toBe(0);
+  });
+
+  it('counts entries without a calorie value instead of guessing', () => {
+    const sum = totals([
+      { grams: 100, proteinPer100g: 10, kcalPer100g: null, carbsPer100g: null, fatPer100g: null },
+      { grams: 100, proteinPer100g: 10 },
+    ]);
+    expect(sum).toEqual({ protein: 20, kcal: 0, carbs: 0, fat: 0, missing: 2 });
+  });
+});
+
+it('turns label servings into per 100 g and formats calories', () => {
+  expect(per100g(9, 40)).toBe(22.5);
+  expect(formatKcal(1834.6)).toBe('1,835');
+});

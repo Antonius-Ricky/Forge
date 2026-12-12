@@ -18,7 +18,7 @@
   import { bestsFor, formatKg } from '../lib/calc/training';
   import type { ForgeData, ForgeState, HistoryDay } from '../lib/data/forgeData';
 
-  let { data, forge, ongotoday }: { data: ForgeData; forge: ForgeState; ongotoday: () => void } = $props();
+  let { data, forge, onsettings }: { data: ForgeData; forge: ForgeState; onsettings: () => void } = $props();
 
   const RANGES = [
     { days: 30, label: '30 days' },
@@ -137,8 +137,8 @@
   <section class="card" aria-labelledby="weight-heading">
     <h2 id="weight-heading">Body weight</h2>
     {#if !latest}
-      <p class="muted">No weigh-ins yet. Log your weight on Today to start the trend.</p>
-      <button type="button" onclick={ongotoday}>Go to Today</button>
+      <p class="muted">No weigh-ins yet. Add your weight in Settings, or with the Add button, to start the trend.</p>
+      <button type="button" onclick={onsettings}>Open Settings</button>
     {:else}
       <div class="lead">
         <p><span class="figure number">{formatKg(latest.value)}</span> <span class="unit">kg</span></p>

@@ -1,11 +1,14 @@
 <script lang="ts">
   import Anvil from '../components/Anvil.svelte';
+  import RecoveryCard from '../components/RecoveryCard.svelte';
   import WeekStrip from '../components/WeekStrip.svelte';
   import { addDays } from '../lib/calc/dates';
   import { exerciseImage, libraryEntry } from '../lib/calc/muscles';
+  import { formatKcal } from '../lib/calc/nutrition';
   import { formatTarget, routineOn } from '../lib/calc/plan';
+  import { reachedTarget, weekSoFar, weightChange } from '../lib/calc/progress';
   import { oneDecimal } from '../lib/calc/protein';
-  import { LIMITS, readNumber } from '../lib/calc/validate';
+  import { durationMinutes } from '../lib/calc/summary';
   import { WATER } from '../lib/backup/backup';
   import type { ForgeData, ForgeState } from '../lib/data/forgeData';
 
@@ -36,10 +39,38 @@
   const waterGoal = $derived(forge.profile?.waterGoal ?? WATER.goalDefault);
   const water = $derived(forge.day.water);
 
-  let weightText = $state('');
-  let tried = $state(false);
-  const weight = $derived(readNumber(weightText, LIMITS.weightKg));
-  const showError = $derived(tried && weight === null);
+  const finished = $derived.by(() => {
+    const w = forge.workout;
+    if (!w?.finishedAt) return null;
+    const sets = w.exercises.reduce((sum, e) => sum + e.sets.length, 0);
+    const volume = w.exercises.reduce((sum, e) => sum + e.sets.reduce((t, set) => t + set.kg * set.reps, 0), 0);
+    return { minutes: durationMinutes(w.startedAt, w.finishedAt), sets, volume };
+  });
+
+  // Past days feed the week's protein and weight numbers; the listener is shared with Progress.
+  $effect(() => data.watchHistory());
+
+  const t = $derived(forge.totals);
+  const calorieGoal = $derived(forge.profile?.calorieGoal ?? null);
+  const kcalFilled = $derived(calorieGoal ? Math.min(100, (t.kcal / calorieGoal) * 100) : 0);
+  const kcalAverage = $derived.by(() => {
+    const days = (forge.history ?? []).filter((d) => d.date >= addDays(forge.today, -7) && d.date < forge.today && d.kcal > 0);
+    return days.length >= 3 ? days.reduce((sum, d) => sum + d.kcal, 0) / days.length : null;
+  });
+
+  const week = $derived(weekSoFar(forge.workouts, forge.today));
+  const plannedDays = $derived(forge.plan?.week.filter((day) => day !== null).length ?? 0);
+  const volumeChange = $derived(week.lastVolume > 0 ? Math.round(((week.volume - week.lastVolume) / week.lastVolume) * 100) : null);
+  const proteinDays = $derived.by(() => {
+    const past = (forge.history ?? []).filter((d) => d.date >= week.monday && d.date < forge.today && reachedTarget(d)).length;
+    return past + (forge.target !== null && forge.eaten >= forge.target ? 1 : 0);
+  });
+  const daysSoFar = $derived(Math.round((Date.parse(forge.today) - Date.parse(week.monday)) / 86_400_000) + 1);
+  const weights = $derived(
+    (forge.history ?? []).flatMap((d) => (d.bodyWeightKg === null ? [] : [{ date: d.date, value: d.bodyWeightKg }])),
+  );
+  const weightTrend = $derived(weightChange(weights, forge.today));
+  const signed = (value: number, unit: string) => `${value > 0 ? '+' : value < 0 ? '−' : '±'}${Math.abs(value)}${unit}`;
 
   const filled = $derived(forge.target ? Math.min(100, (forge.eaten / forge.target) * 100) : 0);
   const status = $derived.by(() => {
@@ -48,20 +79,6 @@
     const over = Math.round(-forge.remaining);
     return over > 0 ? `Target reached, ${over}\u00a0g over` : 'Target reached';
   });
-  const weightNote = $derived.by(() => {
-    if (forge.day.bodyWeightKg) return `${forge.day.bodyWeightKg} kg logged today.`;
-    if (forge.profile?.weightKg) return `Last logged: ${forge.profile.weightKg} kg.`;
-    return 'Not logged yet. Your protein target is based on it.';
-  });
-
-  function saveWeight(event: SubmitEvent) {
-    event.preventDefault();
-    tried = true;
-    if (weight === null) return;
-    data.setWeight(weight);
-    weightText = '';
-    tried = false;
-  }
 </script>
 
 <WeekStrip today={forge.today} plan={forge.plan} workouts={forge.workouts} />
@@ -82,7 +99,13 @@
       <div class="words">
         <p class="muted">Today's workout</p>
         <h2 id="workout-heading" class="figure title">{routine.name}</h2>
-        <p class="muted">{routine.items.length} exercises, {totalSets} sets. {logged} of {planned} logged.</p>
+        {#if finished}
+          <p class="muted">
+            Done{finished.minutes ? ` in ${finished.minutes} min` : ''}: {finished.sets} sets, {Math.round(finished.volume).toLocaleString('en-US')} kg lifted.
+          </p>
+        {:else}
+          <p class="muted">{routine.items.length} exercises, {totalSets} sets. {logged} of {planned} logged.</p>
+        {/if}
       </div>
       {#if faces.length}
         <div class="faces" aria-hidden="true">
@@ -91,7 +114,9 @@
       {/if}
     </div>
     {#if firstItems.length}<p class="list-line">{firstItems.join(' · ')}{routine.items.length > 3 ? ' · …' : ''}</p>{/if}
-    <button type="button" class="primary" onclick={onopenworkout}>{logged > 0 ? 'Continue workout' : 'Start workout'}</button>
+    <button type="button" class:primary={!finished} onclick={onopenworkout}>
+      {finished ? 'See the workout' : logged > 0 ? 'Continue workout' : 'Start workout'}
+    </button>
   {/if}
 </section>
 
@@ -99,7 +124,7 @@
   <h2 id="protein-heading">Protein</h2>
   {#if forge.target === null}
     <p><span class="figure big">{oneDecimal(forge.eaten)}</span> <span class="unit">g eaten</span></p>
-    <p class="muted">Log your body weight below to get a daily target.</p>
+    <p class="muted">Add your body weight in Settings to get a daily target.</p>
   {:else}
     <p>
       <span class="figure big">{Math.round(forge.eaten)}</span>
@@ -113,7 +138,69 @@
     </svg>
     <p class="status">{status}</p>
   {/if}
+
+  <dl class="macros">
+    <div>
+      <dt>Calories</dt>
+      <dd><span class="figure">{formatKcal(t.kcal)}</span>{calorieGoal ? ` of ${formatKcal(calorieGoal)}` : ' kcal'}</dd>
+    </div>
+    <div><dt>Carbs</dt><dd><span class="figure">{Math.round(t.carbs)}</span> g</dd></div>
+    <div><dt>Fat</dt><dd><span class="figure">{Math.round(t.fat)}</span> g</dd></div>
+  </dl>
+  {#if calorieGoal}
+    <svg class="bar thin" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+      <rect width="100" height="6" rx="3" class="track" />
+      {#if kcalFilled > 0}<rect width={kcalFilled} height="6" rx="3" class="fill soft" />{/if}
+    </svg>
+  {/if}
+  {#if t.missing > 0}
+    <p class="muted small">
+      {t.missing === 1 ? '1 food today has' : `${t.missing} foods today have`} no calorie value, so calories, carbs and fat
+      are lower than eaten. Edit the food on Food to add them.
+    </p>
+  {/if}
+  {#if kcalAverage !== null}<p class="muted small">Last 7 days: {formatKcal(kcalAverage)} kcal a day on average.</p>{/if}
   <button type="button" class="primary" onclick={onlogfood}>Log food</button>
+</section>
+
+<RecoveryCard workouts={forge.workouts} exercises={forge.exercises} today={forge.today} routine={forge.workout ? null : routine} />
+
+<section class="card" aria-labelledby="week-heading">
+  <h2 id="week-heading">This week</h2>
+  <dl class="stats">
+    <div>
+      <dt>Workouts</dt>
+      <dd>
+        <span class="figure">{week.sessions}</span> done
+        {#if plannedDays}<small>{plannedDays} planned this week</small>{/if}
+      </dd>
+    </div>
+    <div>
+      <dt>Volume, kg</dt>
+      <dd>
+        <span class="figure">{week.volume.toLocaleString('en-US')}</span>
+        <small>{volumeChange === null ? 'Nothing to compare yet' : `${signed(volumeChange, '%')} vs last week by now`}</small>
+      </dd>
+    </div>
+    <div>
+      <dt>Protein target hit</dt>
+      <dd><span class="figure">{proteinDays}</span> of {daysSoFar} {daysSoFar === 1 ? 'day' : 'days'}</dd>
+    </div>
+    <div>
+      <dt>Body weight</dt>
+      <dd>
+        {#if weightTrend}
+          <span class="figure">{weightTrend.average}</span> kg
+          <small>{signed(weightTrend.change, ' kg')} vs the week before</small>
+        {:else if forge.profile?.weightKg}
+          <span class="figure">{forge.profile.weightKg}</span> kg
+          <small>Weigh in on 2 weeks to see a trend</small>
+        {:else}
+          <small>Add it in Settings</small>
+        {/if}
+      </dd>
+    </div>
+  </dl>
 </section>
 
 
@@ -140,28 +227,6 @@
   {/if}
 </section>
 
-<section class="card" aria-labelledby="weight-heading">
-  <h2 id="weight-heading">Body weight</h2>
-  <p class="muted">{weightNote}</p>
-  <form novalidate onsubmit={saveWeight}>
-    <label for="weight">Today's weight in kg</label>
-    <div class="entry">
-      <input
-        id="weight"
-        inputmode="decimal"
-        autocomplete="off"
-        enterkeyhint="done"
-        aria-invalid={showError}
-        aria-describedby={showError ? 'weight-error' : undefined}
-        bind:value={weightText}
-      />
-      <button type="submit">Save</button>
-    </div>
-    {#if showError}
-      <p id="weight-error" class="error">Enter a weight from 25 to 300 kg.</p>
-    {/if}
-  </form>
-</section>
 
 <style>
   .hero .title {
@@ -261,13 +326,57 @@
     font-weight: 600;
   }
 
-  form {
-    display: grid;
-    gap: 6px;
+  .bar.thin {
+    height: 6px;
   }
 
-  .entry {
-    display: flex;
-    gap: 12px;
+  .fill.soft {
+    fill: #c25e14;
+  }
+
+  .small {
+    font-size: 0.875rem;
+  }
+
+  .macros,
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .macros div,
+  .stats div {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    padding: 10px;
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+
+  dt {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  dd .figure {
+    font-size: 1.75rem;
+  }
+
+  dd small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.8125rem;
   }
 </style>

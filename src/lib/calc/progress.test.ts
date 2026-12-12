@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   monthWeeks,
+  weekSoFar,
+  weightChange,
   niceTicks,
   proteinStreak,
   rollingAverage,
@@ -131,5 +133,27 @@ describe('exerciseRecords', () => {
     // 80 × 5 and 70 × 10 both estimate 93.3 kg; a tie does not replace the record.
     expect(bench).toMatchObject({ exerciseId: 'bench', heaviest: { kg: 80, reps: 5, date: '2026-12-01' }, latest: '2026-12-01' });
     expect(bench.bestMax.value).toBe(93.3);
+  });
+});
+
+describe('weekSoFar', () => {
+  it('compares this week so far with last week up to the same weekday', () => {
+    const w = (date: string, kg: number) => ({ date, exercises: [{ exerciseId: 'a', sets: [{ kg, reps: 10 }] }] });
+    // 2026-12-10 is a Thursday.
+    const result = weekSoFar([w('2026-12-07', 100), w('2026-12-09', 50), w('2026-11-30', 80), w('2026-12-04', 999)], '2026-12-10');
+    expect(result).toEqual({ monday: '2026-12-07', sessions: 2, volume: 1500, lastVolume: 800 });
+  });
+});
+
+describe('weightChange', () => {
+  it('compares the mean of the last 7 days with the 7 before', () => {
+    const points = [
+      { date: '2026-11-28', value: 82 },
+      { date: '2026-12-01', value: 81.6 },
+      { date: '2026-12-05', value: 81.4 },
+      { date: '2026-12-09', value: 81 },
+    ];
+    expect(weightChange(points, '2026-12-10')).toEqual({ average: 81.2, change: -0.6 });
+    expect(weightChange(points.slice(2), '2026-12-10')).toBeNull();
   });
 });

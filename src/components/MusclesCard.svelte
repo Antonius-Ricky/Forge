@@ -4,7 +4,7 @@
   import { weekdayIndex } from '../lib/calc/plan';
   import { shortDate } from '../lib/calc/progress';
   import { daysBetween, type WorkoutLike } from '../lib/calc/training';
-  import BodyMap from './BodyMap.svelte';
+  import BodyMap, { BINS, binColor } from './BodyMap.svelte';
 
   let {
     workouts,
@@ -26,6 +26,7 @@
   const totalSets = $derived(inWeek.reduce((sum, w) => sum + w.exercises.reduce((s, e) => s + e.sets.length, 0), 0));
   const worked = $derived(MUSCLES.filter((m) => sets[m.key] > 0).length);
   const none = $derived(MUSCLES.filter((m) => sets[m.key] === 0).map((m) => m.label));
+  const colors = $derived(Object.fromEntries(MUSCLES.map((m) => [m.key, binColor(sets[m.key])])));
 </script>
 
 <section class="card" aria-labelledby="muscles-heading">
@@ -45,7 +46,7 @@
     <div><dt>Muscles worked</dt><dd class="figure">{worked}<small> of {MUSCLES.length}</small></dd></div>
   </dl>
 
-  <BodyMap {sets} />
+  <BodyMap {colors} legend={BINS} label="Body map of sets per muscle. The same numbers are listed below." />
 
   {#if none.length === MUSCLES.length}
     <p class="muted">No sets logged {lastWeek ? 'last week' : 'this week yet'}.</p>

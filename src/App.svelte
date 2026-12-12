@@ -158,7 +158,7 @@
       {:else if tab === 'Workout'}
         <Workout {data} {forge} />
       {:else}
-        <Progress {data} {forge} ongotoday={() => selectTab('Today')} />
+        <Progress {data} {forge} onsettings={() => (settingsOpen = true)} />
       {/if}
     {/if}
   </main>

@@ -145,3 +145,52 @@ export function suggestions(
     .sort((a, b) => (b.daysSince ?? 1e9) - (a.daysSince ?? 1e9))
     .slice(0, limit);
 }
+
+export type Recovery = 'tired' | 'recovering' | 'ready';
+
+/** Days a muscle needs after a session: about 72 hours after 6+ sets, 48 after 3 to 5, 24 after less. */
+export function restDaysFor(load: number): number {
+  return load >= 6 ? 3 : load >= 3 ? 2 : 1;
+}
+
+export interface MuscleRecovery {
+  status: Recovery;
+  /** The first date the muscle counts as rested again; null when it already is. */
+  readyOn: string | null;
+  /** The last date the muscle was worked, main or helper. */
+  last: string | null;
+}
+
+/**
+ * Recovery per muscle from the last few days of sets (main muscle 1, helper 0.5 per set).
+ * Two or more days still to go is tired, one day is recovering.
+ */
+export function recovery(
+  workouts: readonly WorkoutLike[],
+  exercises: readonly ExerciseLink[],
+  today: string,
+): Record<Muscle, MuscleRecovery> {
+  const result = Object.fromEntries(
+    MUSCLES.map((m) => [m.key, { status: 'ready', readyOn: null, last: null } as MuscleRecovery]),
+  ) as Record<Muscle, MuscleRecovery>;
+  const since = addDays(today, -3);
+  for (const workout of workouts) {
+    if (workout.date > today) continue;
+    const load = setsPerMuscle([workout], exercises, workout.date, workout.date);
+    for (const { key } of MUSCLES) {
+      if (load[key] === 0) continue;
+      const current = result[key];
+      if (!current.last || workout.date > current.last) current.last = workout.date;
+      if (workout.date < since) continue;
+      const readyOn = addDays(workout.date, restDaysFor(load[key]));
+      if (readyOn <= today) continue;
+      if (!current.readyOn || readyOn > current.readyOn) current.readyOn = readyOn;
+    }
+  }
+  for (const { key } of MUSCLES) {
+    const current = result[key];
+    if (!current.readyOn) continue;
+    current.status = daysBetween(today, current.readyOn) >= 2 ? 'tired' : 'recovering';
+  }
+  return result;
+}
