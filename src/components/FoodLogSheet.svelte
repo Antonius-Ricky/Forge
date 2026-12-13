@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatKcal, type Nutrition } from '../lib/calc/nutrition';
+  import { formatKcal, formatMg, SODIUM, sodiumLevel, type Nutrition } from '../lib/calc/nutrition';
   import { oneDecimal, proteinGrams } from '../lib/calc/protein';
   import { LIMITS, readNumber } from '../lib/calc/validate';
   import type { Food, FoodEntry, ForgeData, ForgeState } from '../lib/data/forgeData';
@@ -36,6 +36,7 @@
       values?.kcalPer100g != null ? `${formatKcal(values.kcalPer100g)} kcal` : null,
       values?.carbsPer100g != null ? `${oneDecimal(values.carbsPer100g)} g carbs` : null,
       values?.fatPer100g != null ? `${oneDecimal(values.fatPer100g)} g fat` : null,
+      values?.sodiumPer100g != null ? `${formatMg(values.sodiumPer100g)} sodium` : null,
     ]
       .filter(Boolean)
       .join(', ') + ' per 100 g',
@@ -45,6 +46,7 @@
       values?.kcalPer100g != null ? `${formatKcal(proteinGrams(grams, values.kcalPer100g))} kcal` : null,
       values?.carbsPer100g != null ? `${oneDecimal(proteinGrams(grams, values.carbsPer100g))} g carbs` : null,
       values?.fatPer100g != null ? `${oneDecimal(proteinGrams(grams, values.fatPer100g))} g fat` : null,
+      values?.sodiumPer100g != null ? `${formatMg(proteinGrams(grams, values.sodiumPer100g))} sodium` : null,
     ]
       .filter(Boolean)
       .join(', ');
@@ -58,6 +60,14 @@
   let tried = $state(false);
   const grams = $derived(readNumber(gramsText, LIMITS.grams));
   const showError = $derived(tried && grams === null);
+
+  const salty = $derived(values?.sodiumPer100g != null && sodiumLevel(values.sodiumPer100g) === 'high');
+  // Today's sodium if this portion is saved; an edited entry replaces its old amount.
+  const sodiumAfter = $derived.by(() => {
+    if (grams === null || values?.sodiumPer100g == null) return null;
+    const before = entry ? proteinGrams(entry.grams, values.sodiumPer100g) : 0;
+    return forge.totals.sodium - before + proteinGrams(grams, values.sodiumPer100g);
+  });
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -103,6 +113,20 @@
       {/if}
     </p>
 
+    {#if salty || (sodiumAfter !== null && sodiumAfter > SODIUM.dailyMax)}
+      <div class="alert" role="status">
+        {#if salty}
+          <p><strong>High in sodium.</strong> {formatMg(values!.sodiumPer100g!)} per 100 g, over the {SODIUM.highPer100g} mg mark for salty food.</p>
+        {/if}
+        {#if sodiumAfter !== null && sodiumAfter > SODIUM.dailyMax}
+          <p>
+            <strong>Over the daily limit.</strong> This takes today to {formatMg(sodiumAfter)} of sodium, above
+            {formatMg(SODIUM.dailyMax)}. A smaller portion, or less salty food for the rest of the day, keeps you under.
+          </p>
+        {/if}
+      </div>
+    {/if}
+
     <button type="submit" class="primary">{entry ? 'Save change' : 'Add to today'}</button>
 
     {#if entry}
@@ -122,6 +146,15 @@
   .result {
     color: var(--accent);
     font-size: 3rem;
+  }
+
+  .alert {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--glow);
   }
 
   .extras {

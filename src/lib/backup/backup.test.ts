@@ -12,12 +12,12 @@ const valid: Backup = {
     anchorIndex: 0,
     routines: { push: ['ex-bench-press'], pull: [], legs: [] },
   },
-  foods: [{ id: 'seed-egg-whole', name: 'Egg, whole', proteinPer100g: 12.6, kcalPer100g: 143, carbsPer100g: 0.7, fatPer100g: 9.5, favorite: true, lastUsed: 1797070000000, barcode: null }],
-  meals: [{ id: 'm1', name: 'Breakfast', items: [{ foodId: 'seed-egg-whole', name: 'Egg, whole', proteinPer100g: 12.6, kcalPer100g: 143, carbsPer100g: 0.7, fatPer100g: 9.5, grams: 100 }] }],
+  foods: [{ id: 'seed-egg-whole', name: 'Egg, whole', proteinPer100g: 12.6, kcalPer100g: 143, carbsPer100g: 0.7, fatPer100g: 9.5, sodiumPer100g: 142, favorite: true, lastUsed: 1797070000000, barcode: null }],
+  meals: [{ id: 'm1', name: 'Breakfast', items: [{ foodId: 'seed-egg-whole', name: 'Egg, whole', proteinPer100g: 12.6, kcalPer100g: 143, carbsPer100g: 0.7, fatPer100g: 9.5, sodiumPer100g: 142, grams: 100 }] }],
   days: [
     {
       date: '2026-12-12',
-      entries: [{ id: 'e-1', foodId: 'seed-egg-whole', name: 'Egg, whole', proteinPer100g: 12.6, kcalPer100g: null, carbsPer100g: null, fatPer100g: null, grams: 100, at: 1 }],
+      entries: [{ id: 'e-1', foodId: 'seed-egg-whole', name: 'Egg, whole', proteinPer100g: 12.6, kcalPer100g: null, carbsPer100g: null, fatPer100g: null, sodiumPer100g: null, grams: 100, at: 1 }],
       proteinTarget: 128,
       bodyWeightKg: 80,
       water: 3,
@@ -169,6 +169,9 @@ describe('parseBackup', () => {
     expect(errorOf(edit((b) => (b.foods[0].kcalPer100g = 1200)))).toMatch(/Food 1 calories per 100 g must be a number from 0 to 900/);
     expect(errorOf(edit((b) => (b.days[0].entries[0].fatPer100g = 'lots')))).toMatch(/entry 1 fat per 100 g/);
     expect(errorOf(edit((b) => (b.profile.calorieGoal = 100)))).toMatch(/Calorie goal/);
+    expect(errorOf(edit((b) => (b.foods[0].sodiumPer100g = 50_000)))).toMatch(/Food 1 sodium per 100 g must be a number from 0 to 40000/);
+    const noSodium = parseBackup(edit((b) => delete b.foods[0].sodiumPer100g));
+    expect('backup' in noSodium && noSodium.backup.foods[0].sodiumPer100g).toBeNull();
     expect(errorOf(edit((b) => (b.workouts[0].finishedAt = -5)))).toMatch(/finish time/);
   });
 });

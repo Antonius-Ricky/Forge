@@ -8,7 +8,7 @@ import { STARTER_FOODS } from '../../src/lib/seed/foods';
 import { routineOn } from '../../src/lib/calc/plan';
 import { HEVY_PLAN, SEED_EXERCISES } from '../../src/lib/seed/training';
 
-const noMacros = { kcalPer100g: null, carbsPer100g: null, fatPer100g: null };
+const noMacros = { kcalPer100g: null, carbsPer100g: null, fatPer100g: null, sodiumPer100g: null };
 
 let data: ForgeData;
 let state: ForgeState;
@@ -42,7 +42,7 @@ describe('ForgeData on the emulator', () => {
   it('seeds default settings and the starter foods on first sign-in', async () => {
     await until((s) => s.foods.length === STARTER_FOODS.length);
     expect(state.profile).toEqual({ proteinFactor: 1.6, weightKg: null, restSeconds: 120, waterGoal: 8, calorieGoal: null });
-    expect(find('Rice, white, cooked')).toMatchObject({ kcalPer100g: 130, carbsPer100g: 28, fatPer100g: 0.3 });
+    expect(find('Rice, white, cooked')).toMatchObject({ kcalPer100g: 130, carbsPer100g: 28, fatPer100g: 0.3, sodiumPer100g: 1 });
     expect(state.target).toBeNull();
     expect(state.error).toBe('');
   });
@@ -72,13 +72,14 @@ describe('ForgeData on the emulator', () => {
 
   it('adds up calories, carbs and fat, copies them into entries and meals, and saves a calorie goal', async () => {
     data.logFood(find('Rice, white, cooked'), 200);
-    const own = data.saveFood({ name: 'Label-less snack', proteinPer100g: 5, kcalPer100g: null, carbsPer100g: null, fatPer100g: null });
+    const own = data.saveFood({ name: 'Label-less snack', ...noMacros, proteinPer100g: 5 });
     await until((s) => s.foods.some((f) => f.id === own));
     data.logFood(state.foods.find((f) => f.id === own)!, 100);
     await until((s) => s.day.entries.length === 2);
     expect(state.totals).toMatchObject({ kcal: 260, missing: 1 });
     expect(state.totals.carbs).toBeCloseTo(56);
-    expect(state.day.entries[0]).toMatchObject({ kcalPer100g: 130, carbsPer100g: 28, fatPer100g: 0.3 });
+    expect(state.day.entries[0]).toMatchObject({ kcalPer100g: 130, carbsPer100g: 28, fatPer100g: 0.3, sodiumPer100g: 1 });
+    expect(state.totals).toMatchObject({ sodium: 2, missingSodium: 1 });
 
     const mealId = data.saveMealFromToday('Rice and snack');
     await until((s) => s.meals.some((m) => m.id === mealId));
@@ -288,10 +289,15 @@ describe('ForgeData on the emulator', () => {
     data.dispose();
     await setDoc(doc(db, 'users', uid, 'foods', 'seed-oats-dry'), { name: 'Oats, dry', proteinPer100g: 13, favorite: false, lastUsed: null });
     await setDoc(doc(db, 'users', uid, 'foods', 'seed-almonds'), { name: 'My almonds', proteinPer100g: 20, favorite: false, lastUsed: null });
+    // Calories already filled by the earlier release, sodium not yet.
+    await setDoc(doc(db, 'users', uid, 'foods', 'seed-peanut-butter'), { name: 'Peanut butter', proteinPer100g: 22, kcalPer100g: 600, carbsPer100g: 20, fatPer100g: 50, favorite: false, lastUsed: null });
     data = new ForgeData(uid, (next) => (state = next));
     state = data.state;
     await until((s) => s.foods.find((f) => f.id === 'seed-oats-dry')?.kcalPer100g === 389);
-    expect(state.foods.find((f) => f.id === 'seed-almonds')).toMatchObject({ name: 'My almonds', kcalPer100g: null });
+    await until((s) => s.foods.find((f) => f.id === 'seed-peanut-butter')?.sodiumPer100g === 426);
+    expect(state.foods.find((f) => f.id === 'seed-peanut-butter')).toMatchObject({ kcalPer100g: 600 });
+    expect(state.foods.find((f) => f.id === 'seed-oats-dry')).toMatchObject({ sodiumPer100g: 6 });
+    expect(state.foods.find((f) => f.id === 'seed-almonds')).toMatchObject({ name: 'My almonds', kcalPer100g: null, sodiumPer100g: null });
   });
 
   it('finishes syncing every change', async () => {

@@ -21,7 +21,7 @@ It installs on an iPhone Home Screen like an app, works as a website on any comp
 
 - Greeting, the date and a week strip: tap any day to see what was planned or trained.
 - Today's workout at a glance, with exercise photos. On rest days, an animated lava anvil.
-- Protein eaten against a daily target (body weight × a factor from 1.4 to 2.0), and how much is left, with today's calories, carbs and fat beside it.
+- Protein eaten against a daily target (body weight × a factor from 1.4 to 2.0), and how much is left, with today's calories, carbs, fat and sodium (natrium) beside it. A warning shows near the 2,000 mg daily sodium limit, and an alert once you are over it.
 - Muscle recovery: a front and back body map that glows on muscles still tired from recent sets, dims as they recover and cools when they are ready. Each one lists the day it is ready, and a note appears when today's routine hits a tired muscle.
 - This week so far: workouts done, volume against last week by the same day, days the protein target was hit, and the body-weight trend.
 - Water glasses and creatine taken.
@@ -29,11 +29,12 @@ It installs on an iPhone Home Screen like an app, works as a website on any comp
 ### Food
 
 - Log any food by grams. Protein, calories, carbs and fat are worked out from the per 100 g values: grams × value ÷ 100.
-- Calories, carbs and fat are optional per food, so a label with only protein still works. An optional daily calorie goal lives in Settings.
+- Calories, carbs, fat and sodium are optional per food, so a label with only protein still works. An optional daily calorie goal lives in Settings.
 - About 30 common starter foods with typical values, your own foods, favorites, recents and saved meals.
 - "Close the gap": foods and amounts that would cover the protein still missing today.
-- Barcode scanning with the camera, or by typing the digits. New products are looked up on Open Food Facts, which fills in protein, calories, carbs and fat when it has them; a scanned food opens instantly the next time, even offline.
+- Barcode scanning with the camera, or by typing the digits. New products are looked up on Open Food Facts, which fills in protein, calories, carbs, fat and sodium when it has them; a scanned food opens instantly the next time, even offline.
 - Labels can be entered per 100 g or per serving (the "takaran saji" on Indonesian labels).
+- Sodium alerts: a food over 600 mg per 100 g is marked high in sodium (the UK front-of-pack mark for salty food), and logging a portion that would take the day over 2,000 mg (the WHO limit, also used by Indonesia's Ministry of Health) says so before you save it.
 
 ### Workout
 

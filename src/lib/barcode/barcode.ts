@@ -33,6 +33,7 @@ export type Lookup =
       kcalPer100g: number | null;
       carbsPer100g: number | null;
       fatPer100g: number | null;
+      sodiumPer100g: number | null;
     }
   | { status: 'missing' }
   | { status: 'offline' }
@@ -54,7 +55,14 @@ function readPer100g(value: unknown, range: Range): number | null {
   return Math.round(number * 10) / 10;
 }
 
-/** Keeps only a name, protein, calories, carbs and fat per 100 g from an Open Food Facts answer; everything else is ignored. */
+/** Like readPer100g but unrounded and divided by `divisor`, for small gram values such as sodium and salt. */
+function readExact(value: unknown, range: Range, divisor: number): number | null {
+  const number = typeof value === 'string' ? Number(value.replace(',', '.')) : value;
+  if (typeof number !== 'number' || !Number.isFinite(number) || number < range.min || number > range.max) return null;
+  return number / divisor;
+}
+
+/** Keeps only a name, protein, calories, carbs, fat and sodium per 100 g from an Open Food Facts answer; everything else is ignored. */
 export function readProduct(json: unknown): Lookup {
   if (!json || typeof json !== 'object') return { status: 'failed' };
   const answer = json as Record<string, unknown>;
@@ -75,6 +83,9 @@ export function readProduct(json: unknown): Lookup {
   const n = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   // Some products list energy only in kJ.
   const kj = readPer100g(n['energy-kj_100g'], { min: 0, max: NUTRITION_LIMITS.kcalPer100g.max * 4.184 });
+  // Open Food Facts gives sodium and salt in grams; salt is sodium × 2.5.
+  const gramsMax = { min: 0, max: NUTRITION_LIMITS.sodiumPer100g.max / 1000 };
+  const sodiumG = readExact(n.sodium_100g, gramsMax, 1) ?? readExact(n.salt_100g, { min: 0, max: 100 }, 2.5);
   return {
     status: 'found',
     name: name || null,
@@ -82,6 +93,7 @@ export function readProduct(json: unknown): Lookup {
     kcalPer100g: readPer100g(n['energy-kcal_100g'], NUTRITION_LIMITS.kcalPer100g) ?? (kj === null ? null : Math.round(kj / 4.184)),
     carbsPer100g: readPer100g(n.carbohydrates_100g, NUTRITION_LIMITS.carbsPer100g),
     fatPer100g: readPer100g(n.fat_100g, NUTRITION_LIMITS.fatPer100g),
+    sodiumPer100g: sodiumG === null ? null : Math.round(sodiumG * 1000),
   };
 }
 

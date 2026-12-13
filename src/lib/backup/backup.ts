@@ -204,13 +204,14 @@ function measurements(value: unknown, where: string): Measurements {
 
 /** Files saved before calories were tracked have none, which reads as not entered. */
 function nutrition(raw: Raw, where: string): Nutrition {
-  const optional = (key: 'kcalPer100g' | 'carbsPer100g' | 'fatPer100g', label: string) =>
+  const optional = (key: 'kcalPer100g' | 'carbsPer100g' | 'fatPer100g' | 'sodiumPer100g', label: string) =>
     orNull(raw[key], (v) => number(v, `${where} ${label} per 100 g`, NUTRITION_LIMITS[key].min, NUTRITION_LIMITS[key].max));
   return {
     proteinPer100g: number(raw.proteinPer100g, `${where} protein per 100 g`, 0, 100),
     kcalPer100g: optional('kcalPer100g', 'calories'),
     carbsPer100g: optional('carbsPer100g', 'carbs'),
     fatPer100g: optional('fatPer100g', 'fat'),
+    sodiumPer100g: optional('sodiumPer100g', 'sodium'),
   };
 }
 

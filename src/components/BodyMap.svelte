@@ -45,8 +45,8 @@
 
   type Shape = { muscle: string | null; d: string };
   const views: { key: 'front' | 'back'; label: string; viewBox: string; shapes: Shape[]; outline: string }[] = [
-    { key: 'front', label: 'Front', viewBox: '0 150 724 1215', shapes: body.front, outline: body.outline.front },
-    { key: 'back', label: 'Back', viewBox: '724 150 724 1215', shapes: body.back, outline: body.outline.back },
+    { key: 'front', label: 'Front', viewBox: '0 88 724 1277', shapes: body.front, outline: body.outline.front },
+    { key: 'back', label: 'Back', viewBox: '724 88 724 1277', shapes: body.back, outline: body.outline.back },
   ];
   const fill = (muscle: string | null) => (muscle ? (colors[muscle as Muscle] ?? null) : null);
 </script>

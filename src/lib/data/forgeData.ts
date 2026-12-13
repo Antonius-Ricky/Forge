@@ -210,21 +210,23 @@ function readNutrition(data: Record<string, unknown>): Nutrition | null {
     kcalPer100g: number(data.kcalPer100g),
     carbsPer100g: number(data.carbsPer100g),
     fatPer100g: number(data.fatPer100g),
+    sodiumPer100g: number(data.sodiumPer100g),
   };
 }
 
-const nutritionOf = ({ proteinPer100g, kcalPer100g, carbsPer100g, fatPer100g }: Nutrition): Nutrition => ({
+const nutritionOf = ({ proteinPer100g, kcalPer100g, carbsPer100g, fatPer100g, sodiumPer100g }: Nutrition): Nutrition => ({
   proteinPer100g,
   kcalPer100g,
   carbsPer100g,
   fatPer100g,
+  sodiumPer100g,
 });
 
 function readFood(id: string, data: Record<string, unknown>): Food {
   return {
     id,
     name: text(data.name),
-    ...(readNutrition(data) ?? { proteinPer100g: 0, kcalPer100g: null, carbsPer100g: null, fatPer100g: null }),
+    ...(readNutrition(data) ?? { proteinPer100g: 0, kcalPer100g: null, carbsPer100g: null, fatPer100g: null, sodiumPer100g: null }),
     favorite: data.favorite === true,
     lastUsed: number(data.lastUsed),
     barcode: text(data.barcode) || null,
@@ -982,8 +984,8 @@ export class ForgeData {
   }
 
   /**
-   * Starter foods saved before calories were tracked get the typical calories, carbs and fat.
-   * Only foods still under their starter name and never given those values are touched.
+   * Starter foods saved before calories or sodium were tracked get the typical values.
+   * Only foods still under their starter name are touched, and only fields never set, so your edits stay.
    */
   #fillStarterMacros(docs: { id: string; data: () => Record<string, unknown> }[]): void {
     if (this.#filledStarters) return;
@@ -992,9 +994,11 @@ export class ForgeData {
     let count = 0;
     for (const food of STARTER_FOODS) {
       const stored = docs.find((d) => d.id === starterFoodId(food.name))?.data();
-      if (!stored || stored.name !== food.name || 'kcalPer100g' in stored) continue;
-      const { kcalPer100g, carbsPer100g, fatPer100g } = food;
-      batch.set(doc(this.#foodsRef(), starterFoodId(food.name)), { kcalPer100g, carbsPer100g, fatPer100g }, { merge: true });
+      if (!stored || stored.name !== food.name) continue;
+      const keys = ['kcalPer100g', 'carbsPer100g', 'fatPer100g', 'sodiumPer100g'] as const;
+      const missing = Object.fromEntries(keys.filter((key) => !(key in stored)).map((key) => [key, food[key]]));
+      if (Object.keys(missing).length === 0) continue;
+      batch.set(doc(this.#foodsRef(), starterFoodId(food.name)), missing, { merge: true });
       count += 1;
     }
     if (count > 0) this.#run(batch.commit());

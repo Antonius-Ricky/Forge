@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { lookupBarcode, type Lookup } from '../lib/barcode/barcode';
-  import { NUTRITION_LIMITS, per100g } from '../lib/calc/nutrition';
+  import { formatMg, NUTRITION_LIMITS, per100g, SODIUM, sodiumLevel } from '../lib/calc/nutrition';
   import { oneDecimal, per100gFromServing } from '../lib/calc/protein';
   import { LIMITS, readName, readNumber } from '../lib/calc/validate';
   import type { Food, ForgeData } from '../lib/data/forgeData';
@@ -35,6 +35,7 @@
   let kcalText = $state(start(original?.kcalPer100g));
   let carbsText = $state(start(original?.carbsPer100g));
   let fatText = $state(start(original?.fatPer100g));
+  let sodiumText = $state(start(original?.sodiumPer100g));
   let tried = $state(false);
   let confirmingDelete = $state(false);
   let lookup = $state<Lookup | 'looking' | null>(null);
@@ -55,7 +56,7 @@
   const protein = $derived(perServing ? fromServing : readNumber(proteinText, LIMITS.proteinPer100g));
 
   /** Empty is fine (not entered); anything typed must be a number in range. Undefined means invalid. */
-  function optional(text: string, key: 'kcalPer100g' | 'carbsPer100g' | 'fatPer100g'): number | null | undefined {
+  function optional(text: string, key: 'kcalPer100g' | 'carbsPer100g' | 'fatPer100g' | 'sodiumPer100g'): number | null | undefined {
     if (text.trim() === '') return null;
     const range = NUTRITION_LIMITS[key];
     if (!perServing) return readNumber(text, range) ?? undefined;
@@ -66,7 +67,11 @@
   const kcal = $derived(optional(kcalText, 'kcalPer100g'));
   const carbs = $derived(optional(carbsText, 'carbsPer100g'));
   const fat = $derived(optional(fatText, 'fatPer100g'));
-  const extrasOk = $derived(kcal !== undefined && carbs !== undefined && fat !== undefined);
+  const sodiumRaw = $derived(optional(sodiumText, 'sodiumPer100g'));
+  // Sodium is stored as whole milligrams.
+  const sodium = $derived(sodiumRaw == null ? sodiumRaw : Math.round(sodiumRaw));
+  const extrasOk = $derived(kcal !== undefined && carbs !== undefined && fat !== undefined && sodium !== undefined);
+  const level = $derived(sodium == null ? null : sodiumLevel(sodium));
 
   const LOOKUP_NOTES: Record<Lookup['status'], string> = {
     found: 'Found on Open Food Facts. Check the name and protein against the label before saving: their values can be wrong.',
@@ -97,6 +102,7 @@
       if (result.kcalPer100g !== null && kcalText.trim() === '') kcalText = String(result.kcalPer100g);
       if (result.carbsPer100g !== null && carbsText.trim() === '') carbsText = String(result.carbsPer100g);
       if (result.fatPer100g !== null && fatText.trim() === '') fatText = String(result.fatPer100g);
+      if (result.sodiumPer100g !== null && sodiumText.trim() === '') sodiumText = String(result.sodiumPer100g);
     });
     return () => {
       cancelled = true;
@@ -107,7 +113,7 @@
     event.preventDefault();
     tried = true;
     if (name === null || protein === null || !extrasOk) return;
-    const fields = { name, proteinPer100g: protein, kcalPer100g: kcal ?? null, carbsPer100g: carbs ?? null, fatPer100g: fat ?? null };
+    const fields = { name, proteinPer100g: protein, kcalPer100g: kcal ?? null, carbsPer100g: carbs ?? null, fatPer100g: fat ?? null, sodiumPer100g: sodium ?? null };
     const savedId = data.saveFood(fields, original?.id, code);
     const saved = original
       ? { ...original, ...fields }
@@ -189,8 +195,8 @@
     {/if}
 
     <fieldset>
-      <legend>Calories, carbs and fat {perServing ? 'per serving' : 'per 100 g'} (optional)</legend>
-      <div class="three">
+      <legend>Calories, carbs, fat and sodium {perServing ? 'per serving' : 'per 100 g'} (optional)</legend>
+      <div class="four">
         <div class="field">
           <label for="{id}-kcal">Calories</label>
           <input id="{id}-kcal" inputmode="decimal" autocomplete="off" aria-invalid={tried && kcal === undefined} bind:value={kcalText} />
@@ -203,16 +209,32 @@
           <label for="{id}-fat">Fat g</label>
           <input id="{id}-fat" inputmode="decimal" autocomplete="off" aria-invalid={tried && fat === undefined} bind:value={fatText} />
         </div>
+        <div class="field">
+          <label for="{id}-sodium">Sodium (natrium) mg</label>
+          <input id="{id}-sodium" inputmode="decimal" autocomplete="off" aria-invalid={tried && sodium === undefined} bind:value={sodiumText} />
+        </div>
       </div>
       <p class:error={tried && !extrasOk} class:muted={!tried || extrasOk}>
         {#if tried && !extrasOk}
           {perServing && serving === null
             ? 'Enter the serving size first, or leave these empty.'
-            : 'Use numbers up to 900 kcal and 100 g of carbs or fat per 100 g, or leave them empty.'}
+            : 'Use numbers up to 900 kcal, 100 g of carbs or fat and 40,000 mg sodium per 100 g, or leave them empty.'}
         {:else}
-          Leave empty if the label doesn't show them. Calories are kcal, not kJ.
+          Leave empty if the label doesn't show them. Calories are kcal, not kJ. Sodium is mg, not g.
         {/if}
       </p>
+      {#if sodium != null && level}
+        <p class="sodium {level}" role="status">
+          {#if level === 'high'}
+            <strong>High in sodium:</strong> {formatMg(sodium)} per 100 g, over the {SODIUM.highPer100g} mg mark for salty food.
+            100 g is {Math.round((sodium / SODIUM.dailyMax) * 100)}% of the {formatMg(SODIUM.dailyMax)} daily limit.
+          {:else if level === 'medium'}
+            Medium sodium: {formatMg(sodium)} per 100 g.
+          {:else}
+            Low sodium: {formatMg(sodium)} per 100 g.
+          {/if}
+        </p>
+      {/if}
     </fieldset>
 
     <button type="submit" class="primary">{original ? 'Save food' : 'Add food'}</button>
@@ -237,10 +259,23 @@
     gap: 12px;
   }
 
-  .three {
+  .four {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 8px 12px;
+  }
+
+  .sodium {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+
+  .sodium.high {
+    border-color: var(--accent);
+    background: var(--glow);
   }
 
   .note {

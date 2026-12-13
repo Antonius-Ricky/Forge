@@ -4,7 +4,7 @@
   import WeekStrip from '../components/WeekStrip.svelte';
   import { addDays } from '../lib/calc/dates';
   import { exerciseImage, libraryEntry } from '../lib/calc/muscles';
-  import { formatKcal } from '../lib/calc/nutrition';
+  import { formatKcal, formatMg, SODIUM, sodiumDay } from '../lib/calc/nutrition';
   import { formatTarget, routineOn } from '../lib/calc/plan';
   import { reachedTarget, weekSoFar, weightChange } from '../lib/calc/progress';
   import { oneDecimal } from '../lib/calc/protein';
@@ -52,6 +52,7 @@
 
   const t = $derived(forge.totals);
   const calorieGoal = $derived(forge.profile?.calorieGoal ?? null);
+  const salt = $derived(sodiumDay(t.sodium));
   const kcalFilled = $derived(calorieGoal ? Math.min(100, (t.kcal / calorieGoal) * 100) : 0);
   const kcalAverage = $derived.by(() => {
     const days = (forge.history ?? []).filter((d) => d.date >= addDays(forge.today, -7) && d.date < forge.today && d.kcal > 0);
@@ -146,7 +147,22 @@
     </div>
     <div><dt>Carbs</dt><dd><span class="figure">{Math.round(t.carbs)}</span> g</dd></div>
     <div><dt>Fat</dt><dd><span class="figure">{Math.round(t.fat)}</span> g</dd></div>
+    <div class:hot={salt !== 'ok'}>
+      <dt>Sodium (natrium)</dt>
+      <dd><span class="figure">{Math.round(t.sodium).toLocaleString('en-US')}</span> of {SODIUM.dailyMax.toLocaleString('en-US')} mg</dd>
+    </div>
   </dl>
+  {#if salt === 'over'}
+    <p class="warn" role="note">
+      <strong>Sodium is over the daily limit:</strong> {formatMg(t.sodium)} today, above {formatMg(SODIUM.dailyMax)} (5 g salt). Go easy
+      on salty food, sauces and instant noodles for the rest of the day.
+    </p>
+  {:else if salt === 'near'}
+    <p class="warn soft" role="note">
+      Sodium is close to the daily limit: {formatMg(t.sodium)} of {formatMg(SODIUM.dailyMax)}. {formatMg(SODIUM.dailyMax - t.sodium)} left
+      today.
+    </p>
+  {/if}
   {#if calorieGoal}
     <svg class="bar thin" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
       <rect width="100" height="6" rx="3" class="track" />
@@ -157,6 +173,12 @@
     <p class="muted small">
       {t.missing === 1 ? '1 food today has' : `${t.missing} foods today have`} no calorie value, so calories, carbs and fat
       are lower than eaten. Edit the food on Food to add them.
+    </p>
+  {/if}
+  {#if t.missingSodium > 0 && forge.day.entries.length > 0}
+    <p class="muted small">
+      Sodium counts only foods with a sodium value: {t.missingSodium === 1 ? '1 food today has' : `${t.missingSodium} foods today have`}
+      none.
     </p>
   {/if}
   {#if kcalAverage !== null}<p class="muted small">Last 7 days: {formatKcal(kcalAverage)} kcal a day on average.</p>{/if}
@@ -341,13 +363,26 @@
   .macros,
   .stats {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     margin: 0;
   }
 
-  .stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .macros .hot {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .warn {
+    padding: 10px 12px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--glow);
+  }
+
+  .warn.soft {
+    border-color: var(--border);
+    background: var(--bg);
   }
 
   .macros div,

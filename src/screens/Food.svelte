@@ -4,7 +4,7 @@
   import FoodLogSheet from '../components/FoodLogSheet.svelte';
   import MealSheet from '../components/MealSheet.svelte';
   import SaveMealSheet from '../components/SaveMealSheet.svelte';
-  import { formatKcal, totals } from '../lib/calc/nutrition';
+  import { formatKcal, formatMg, SODIUM, sodiumDay, sodiumLevel, totals } from '../lib/calc/nutrition';
   import { fillSuggestions, oneDecimal, proteinGrams, totalProtein } from '../lib/calc/protein';
   import type { Food, FoodEntry, ForgeData, ForgeState } from '../lib/data/forgeData';
 
@@ -66,7 +66,16 @@
     {#each foods as food (food.id)}
       <li>
         <button type="button" class="row" onclick={() => (open = { kind: 'log', food })}>
-          <span>{food.name}{#if food.kcalPer100g !== null}<small>{formatKcal(food.kcalPer100g)} kcal per 100 g</small>{/if}</span>
+          <span
+            >{food.name}{#if food.kcalPer100g !== null || food.sodiumPer100g !== null}<small
+                >{[
+                  food.kcalPer100g !== null ? `${formatKcal(food.kcalPer100g)} kcal per 100 g` : '',
+                  food.sodiumPer100g !== null && sodiumLevel(food.sodiumPer100g) === 'high' ? 'high in sodium' : '',
+                ]
+                  .filter(Boolean)
+                  .join(', ')}</small
+              >{/if}</span
+          >
           <span class="amount">{oneDecimal(food.proteinPer100g)} g per 100 g</span>
         </button>
       </li>
@@ -83,8 +92,13 @@
   </p>
   <p class="muted">
     {formatKcal(forge.totals.kcal)} kcal{forge.profile?.calorieGoal ? ` of ${formatKcal(forge.profile.calorieGoal)}` : ''},
-    {Math.round(forge.totals.carbs)} g carbs, {Math.round(forge.totals.fat)} g fat
+    {Math.round(forge.totals.carbs)} g carbs, {Math.round(forge.totals.fat)} g fat, {formatMg(forge.totals.sodium)} sodium
   </p>
+  {#if sodiumDay(forge.totals.sodium) === 'over'}
+    <p class="warn" role="note">
+      <strong>Sodium is over the daily limit:</strong> {formatMg(forge.totals.sodium)} of {formatMg(SODIUM.dailyMax)}.
+    </p>
+  {/if}
 </div>
 
 <div class="field">
@@ -226,6 +240,14 @@
 <style>
   .summary {
     margin-top: -16px;
+  }
+
+  .warn {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--glow);
   }
 
   .summary .figure {
