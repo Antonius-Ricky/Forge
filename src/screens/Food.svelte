@@ -4,6 +4,7 @@
   import FoodLogSheet from '../components/FoodLogSheet.svelte';
   import MealSheet from '../components/MealSheet.svelte';
   import SaveMealSheet from '../components/SaveMealSheet.svelte';
+  import StockView from '../components/StockView.svelte';
   import { formatKcal, formatMg, SODIUM, sodiumDay, sodiumLevel, totals } from '../lib/calc/nutrition';
   import { fillSuggestions, oneDecimal, proteinGrams, totalProtein } from '../lib/calc/protein';
   import type { Food, FoodEntry, ForgeData, ForgeState } from '../lib/data/forgeData';
@@ -13,7 +14,20 @@
     forge,
     scanPending = false,
     onscanstarted,
-  }: { data: ForgeData; forge: ForgeState; scanPending?: boolean; onscanstarted?: () => void } = $props();
+    view,
+    onview,
+    stockPending = false,
+    onstockstarted,
+  }: {
+    data: ForgeData;
+    forge: ForgeState;
+    scanPending?: boolean;
+    onscanstarted?: () => void;
+    view: 'log' | 'stock';
+    onview: (view: 'log' | 'stock') => void;
+    stockPending?: boolean;
+    onstockstarted?: () => void;
+  } = $props();
 
   type Open =
     | { kind: 'log'; food: Food; grams?: number }
@@ -83,6 +97,16 @@
   </ul>
 {/snippet}
 
+<div class="views" role="group" aria-label="Food screen">
+  <button type="button" aria-pressed={view === 'log'} onclick={() => onview('log')}>Food log</button>
+  <button type="button" aria-pressed={view === 'stock'} onclick={() => onview('stock')}>
+    My stock{forge.stock.length ? ` (${forge.stock.length})` : ''}
+  </button>
+</div>
+
+{#if view === 'stock'}
+  <StockView {data} {forge} addPending={stockPending} onaddstarted={onstockstarted} />
+{:else}
 <div class="summary">
   <p>
     <span class="figure">{Math.round(forge.eaten)} g</span>
@@ -204,6 +228,8 @@
   </section>
 {/if}
 
+{/if}
+
 {#if open?.kind === 'log'}
   <FoodLogSheet
     {data}
@@ -238,8 +264,21 @@
 {/if}
 
 <style>
-  .summary {
-    margin-top: -16px;
+  .views {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: -8px;
+  }
+
+  .views button {
+    border-color: var(--border);
+    font-weight: 400;
+  }
+
+  .views button[aria-pressed='true'] {
+    border: 2px solid var(--text);
+    font-weight: 700;
   }
 
   .warn {

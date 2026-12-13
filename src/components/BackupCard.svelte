@@ -28,6 +28,7 @@
       plural(counts.days, 'day of logs', 'days of logs'),
       plural(counts.exercises, 'exercise', 'exercises'),
       plural(counts.workouts, 'workout', 'workouts'),
+      plural(counts.stock, 'stock item', 'stock items'),
     ].join(', ') + (counts.settings ? ', and your settings' : '');
 
   const lastExportLabel = $derived(

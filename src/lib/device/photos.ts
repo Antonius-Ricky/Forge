@@ -149,3 +149,31 @@ export async function askToKeepStorage(): Promise<boolean> {
     return false;
   }
 }
+
+const asDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+/**
+ * A small JPEG of a food photo as a data URL, to sync with a stock item. Redrawn like progress photos,
+ * so location details are dropped; made smaller again if the first try is too large to store.
+ */
+export async function prepareFoodPhoto(file: File, maxChars: number): Promise<string> {
+  if (!file.type.startsWith('image/') && file.type !== '') throw new Error('not-image');
+  if (file.size > MAX_INPUT_BYTES) throw new Error('too-big');
+  const source = await decode(file);
+  try {
+    for (const [side, quality] of [[480, 0.72], [360, 0.6], [280, 0.5]] as const) {
+      const size = fitWithin(source.width, source.height, side);
+      const url = await asDataUrl(await encode(source, size.width, size.height, quality));
+      if (url.length <= maxChars) return url;
+    }
+    throw new Error('too-big');
+  } finally {
+    if ('close' in source) source.close();
+  }
+}

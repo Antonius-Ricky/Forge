@@ -23,6 +23,9 @@
   let quickOpen = $state(false);
   /** Set by Quick add's "Scan a barcode"; the Food screen clears it once the scanner is open. */
   let scanPending = $state(false);
+  /** Set by Quick add's "Add to my stock"; cleared once the form is open. */
+  let stockPending = $state(false);
+  let foodView = $state<'log' | 'stock'>('log');
   let embers = $state(localStorage.getItem(EMBERS_KEY) !== 'off');
   let updateReady = $state(false);
   let data = $state.raw<ForgeData | null>(null);
@@ -59,10 +62,17 @@
     window.scrollTo(0, 0);
   }
 
-  function quickGo(where: 'food' | 'scan' | 'workout') {
+  function quickGo(where: 'food' | 'scan' | 'workout' | 'stock') {
     quickOpen = false;
     selectTab(where === 'workout' ? 'Workout' : 'Food');
+    foodView = where === 'stock' ? 'stock' : where === 'workout' ? foodView : 'log';
     if (where === 'scan') scanPending = true;
+    if (where === 'stock') stockPending = true;
+  }
+
+  function openStock() {
+    foodView = 'stock';
+    selectTab('Food');
   }
 
   const todayLabel = $derived(
@@ -150,11 +160,21 @@
           {data}
           {forge}
           animate={embers}
-          onlogfood={() => selectTab('Food')}
+          onlogfood={() => ((foodView = 'log'), selectTab('Food'))}
           onopenworkout={() => selectTab('Workout')}
+          onopenstock={openStock}
         />
       {:else if tab === 'Food'}
-        <Food {data} {forge} {scanPending} onscanstarted={() => (scanPending = false)} />
+        <Food
+          {data}
+          {forge}
+          {scanPending}
+          onscanstarted={() => (scanPending = false)}
+          view={foodView}
+          onview={(next) => (foodView = next)}
+          {stockPending}
+          onstockstarted={() => (stockPending = false)}
+        />
       {:else if tab === 'Workout'}
         <Workout {data} {forge} />
       {:else}

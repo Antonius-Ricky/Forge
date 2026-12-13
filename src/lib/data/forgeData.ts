@@ -21,6 +21,7 @@ import { totals, type Nutrition, type Totals } from '../calc/nutrition';
 import { DEFAULT_FACTOR, proteinTarget, totalProtein } from '../calc/protein';
 import { PLAN_LIMITS, routineOn, type Plan, type PlanItem, type PlanToday, type Routine } from '../calc/plan';
 import { bestsFor, DAY_LABELS, DAY_TYPES, recordFor, type DayType, type SetEntry } from '../calc/training';
+import { isFoodPhoto, isPlace, isUnit, type StockItem } from '../calc/stock';
 import { REST_SECONDS } from '../calc/validate';
 import { BACKUP_VERSION, WATER, type Backup } from '../backup/backup';
 import { STARTER_FOODS, starterFoodId } from '../seed/foods';
@@ -140,12 +141,14 @@ export interface ForgeState {
   exercises: Exercise[];
   workouts: Workout[];
   workout: Workout | null;
+  /** Food kept in the freezer, fridge or cupboard, in no set order. */
+  stock: StockItem[];
   /** Past days, oldest first. Null until Progress has asked for them and they have loaded. */
   history: HistoryDay[] | null;
 }
 
-type Source = 'profile' | 'foods' | 'meals' | 'day' | 'plan' | 'exercises' | 'workouts';
-const SOURCES = 7;
+type Source = 'profile' | 'foods' | 'meals' | 'day' | 'plan' | 'exercises' | 'workouts' | 'stock';
+const SOURCES = 8;
 
 const isDayType = (value: unknown): value is DayType => DAY_TYPES.includes(value as DayType);
 
@@ -230,6 +233,27 @@ function readFood(id: string, data: Record<string, unknown>): Food {
     favorite: data.favorite === true,
     lastUsed: number(data.lastUsed),
     barcode: text(data.barcode) || null,
+  };
+}
+
+const dateKey = (value: unknown): string | null =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+
+function readStock(id: string, data: Record<string, unknown>): StockItem {
+  const amount = number(data.amount);
+  const gramsEach = number(data.gramsEach);
+  return {
+    id,
+    name: text(data.name) || 'Food',
+    kind: data.kind === 'bought' ? 'bought' : 'prep',
+    place: isPlace(data.place) ? data.place : 'freezer',
+    amount: amount !== null && amount >= 0 ? amount : 0,
+    unit: isUnit(data.unit) ? data.unit : 'portions',
+    storedOn: dateKey(data.storedOn) ?? '1970-01-01',
+    useBy: dateKey(data.useBy),
+    foodId: text(data.foodId) || null,
+    gramsEach: gramsEach !== null && gramsEach > 0 ? gramsEach : null,
+    photo: isFoodPhoto(data.photo) ? data.photo : null,
   };
 }
 
@@ -351,6 +375,7 @@ export class ForgeData {
       exercises: [],
       workouts: [],
       workout: null,
+      stock: [],
       history: null,
     };
 
@@ -448,6 +473,18 @@ export class ForgeData {
             .sort((a, b) => a.date.localeCompare(b.date));
           this.#loaded.add('workouts');
           this.#update({ workouts });
+        },
+        (error) => this.#fail(error),
+      ),
+    );
+    this.#stops.push(
+      onSnapshot(
+        this.#stockRef(),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          this.#track('stock', snapshot.metadata.hasPendingWrites);
+          this.#loaded.add('stock');
+          this.#update({ stock: snapshot.docs.map((entry) => readStock(entry.id, entry.data())) });
         },
         (error) => this.#fail(error),
       ),
@@ -622,6 +659,43 @@ export class ForgeData {
     this.#setLocalWorkout({ ...workout, finishedAt });
   }
 
+  /** Creates a stock item when no ID is given. Returns its ID. The screen updates at once. */
+  saveStockItem(fields: Omit<StockItem, 'id'>, id?: string): string {
+    const ref = id ? doc(this.#stockRef(), id) : doc(this.#stockRef());
+    this.#run(setDoc(ref, fields));
+    const item = { id: ref.id, ...fields };
+    this.#update({ stock: [...this.#state.stock.filter((s) => s.id !== ref.id), item] });
+    return ref.id;
+  }
+
+  /**
+   * Takes `amount` out of an item; an emptied item is removed. With `grams`, the linked food is
+   * logged for today too. Returns whether the item is now used up.
+   */
+  useStock(item: StockItem, amount: number, grams: number | null): boolean {
+    const left = Math.max(0, Math.round((item.amount - amount) * 10) / 10);
+    const food = item.foodId ? this.#state.foods.find((f) => f.id === item.foodId) : undefined;
+    if (food && grams !== null && grams > 0) this.logFood(food, grams);
+    if (left === 0) {
+      this.deleteStockItem(item.id);
+      return true;
+    }
+    this.#run(updateDoc(doc(this.#stockRef(), item.id), { amount: left }));
+    this.#update({ stock: this.#state.stock.map((s) => (s.id === item.id ? { ...s, amount: left } : s)) });
+    return false;
+  }
+
+  /** Moving frozen food to the fridge to thaw starts a new use-by date. */
+  moveStock(item: StockItem, place: StockItem['place'], useBy: string | null): void {
+    this.#run(updateDoc(doc(this.#stockRef(), item.id), { place, useBy }));
+    this.#update({ stock: this.#state.stock.map((s) => (s.id === item.id ? { ...s, place, useBy } : s)) });
+  }
+
+  deleteStockItem(id: string): void {
+    this.#run(deleteDoc(doc(this.#stockRef(), id)));
+    this.#update({ stock: this.#state.stock.filter((s) => s.id !== id) });
+  }
+
   setWaterGoal(waterGoal: number): void {
     this.#run(setDoc(this.#profileRef(), { waterGoal }, { merge: true }));
   }
@@ -630,7 +704,7 @@ export class ForgeData {
   async exportBackup(): Promise<Backup> {
     const db = getServices().db;
     const user = (name: string) => collection(db, 'users', this.#uid, name);
-    const [profile, plan, foods, meals, days, exercises, workouts] = await Promise.all([
+    const [profile, plan, foods, meals, days, exercises, workouts, stock] = await Promise.all([
       getDoc(this.#profileRef()),
       getDoc(this.#planRef()),
       getDocs(user('foods')),
@@ -638,6 +712,7 @@ export class ForgeData {
       getDocs(user('days')),
       getDocs(user('exercises')),
       getDocs(user('workouts')),
+      getDocs(user('stock')),
     ]);
     const state = this.#state;
     return {
@@ -662,6 +737,7 @@ export class ForgeData {
         };
       }),
       exercises: exercises.docs.map((exercise) => readExercise(exercise.id, exercise.data())),
+      stock: stock.docs.map((item) => readStock(item.id, item.data())),
       workouts: workouts.docs.map((workout) => {
         const data = workout.data();
         const { date, routineId, exercises: list, startedAt, finishedAt } = readWorkout(workout.id, data);
@@ -689,6 +765,7 @@ export class ForgeData {
     for (const { id, ...food } of backup.foods) writes.push([user('foods', id), food]);
     for (const { id, ...meal } of backup.meals) writes.push([user('meals', id), meal]);
     for (const { id, ...exercise } of backup.exercises) writes.push([user('exercises', id), exercise]);
+    for (const { id, ...item } of backup.stock) writes.push([user('stock', id), item]);
     for (const { date, entries, ...day } of backup.days) {
       const map = Object.fromEntries(entries.map(({ id, ...entry }) => [id, entry]));
       writes.push([user('days', date), { ...day, entries: map }]);
@@ -868,6 +945,10 @@ export class ForgeData {
   /** Applies a plan change at once, so the screen does not wait for the database. */
   #localPlan(change: (plan: Plan) => Plan): void {
     if (this.#state.plan) this.#update({ plan: change(this.#state.plan) });
+  }
+
+  #stockRef() {
+    return collection(getServices().db, 'users', this.#uid, 'stock');
   }
 
   #exercisesRef() {

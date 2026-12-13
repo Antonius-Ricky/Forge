@@ -1,5 +1,6 @@
 import { NUTRITION_LIMITS, type Nutrition } from '../calc/nutrition';
 import { PLAN_LIMITS, type Plan } from '../calc/plan';
+import { isFoodPhoto, isPlace, isUnit, STOCK_LIMITS, type StockItem } from '../calc/stock';
 import { MEASUREMENT_CM, MEASUREMENTS, type Measurements } from '../calc/progress';
 import { DAY_TYPES, type DayType } from '../calc/training';
 import { LIMITS, REST_SECONDS } from '../calc/validate';
@@ -91,6 +92,8 @@ export interface Backup {
   days: BackupDay[];
   exercises: BackupExercise[];
   workouts: BackupWorkout[];
+  /** Freezer, fridge and cupboard items, photos included. */
+  stock: StockItem[];
 }
 
 export interface BackupCounts {
@@ -99,6 +102,7 @@ export interface BackupCounts {
   days: number;
   exercises: number;
   workouts: number;
+  stock: number;
   settings: boolean;
 }
 
@@ -109,6 +113,7 @@ export function countBackup(backup: Backup): BackupCounts {
     days: backup.days.length,
     exercises: backup.exercises.length,
     workouts: backup.workouts.length,
+    stock: backup.stock.length,
     settings: backup.profile !== null || backup.split !== null || backup.plan !== null,
   };
 }
@@ -409,6 +414,33 @@ export function parseBackup(json: string): { backup: Backup } | { error: string 
       'Workouts',
     );
 
+    // Files from before stock was tracked have none.
+    const stock = unique(
+      list(raw.stock ?? [], 'Stock', 2000).map((value, i) => {
+        const where = `Stock item ${i + 1}`;
+        const s = object(value, where);
+        if (!isPlace(s.place)) throw new Invalid(`${where} has an unknown place`);
+        if (!isUnit(s.unit)) throw new Invalid(`${where} has an unknown unit`);
+        if (s.kind !== 'prep' && s.kind !== 'bought') throw new Invalid(`${where} has an unknown kind`);
+        if (s.photo !== null && s.photo !== undefined && !isFoodPhoto(s.photo)) throw new Invalid(`${where} photo is not a Forge photo`);
+        return {
+          id: id(s.id, where),
+          name: text(s.name, `${where} name`, LIMITS.nameLength),
+          kind: s.kind,
+          place: s.place,
+          amount: number(s.amount, `${where} amount`, STOCK_LIMITS.amount.min, STOCK_LIMITS.amount.max),
+          unit: s.unit,
+          storedOn: date(s.storedOn, where),
+          useBy: orNull(s.useBy, (v) => date(v, `${where} use-by`)),
+          foodId: orNull(s.foodId, (v) => id(v, `${where} food link`)),
+          gramsEach: orNull(s.gramsEach, (v) => number(v, `${where} grams each`, STOCK_LIMITS.gramsEach.min, STOCK_LIMITS.gramsEach.max)),
+          photo: (s.photo as string | null | undefined) ?? null,
+        } satisfies StockItem;
+      }),
+      (s) => s.id,
+      'Stock',
+    );
+
     return {
       backup: {
         app: 'forge',
@@ -422,6 +454,7 @@ export function parseBackup(json: string): { backup: Backup } | { error: string 
         days,
         exercises,
         workouts,
+        stock,
       },
     };
   } catch (error) {

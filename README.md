@@ -33,6 +33,7 @@ It installs on an iPhone Home Screen like an app, works as a website on any comp
 - About 30 common starter foods with typical values, your own foods, favorites, recents and saved meals.
 - "Close the gap": foods and amounts that would cover the protein still missing today.
 - Barcode scanning with the camera, or by typing the digits. New products are looked up on Open Food Facts, which fills in protein, calories, carbs, fat and sodium when it has them; a scanned food opens instantly the next time, even offline.
+- My stock: meal prep and groceries (raw food from the shop, like chicken breast, vegetables and eggs) in the freezer, fridge or cupboard, each with a photo, amount (portions, packs or grams), the day it was cooked or bought, and an optional use-by date. Meal prep can take the usual date (3 to 4 days in the fridge, about 3 months frozen, from USDA advice), and common groceries have quick picks with their usual keeping times from USDA FoodKeeper. Taking a portion out can log it as one of your foods; moving frozen food to the fridge to thaw sets a new use-by date; Today lists anything to use soon.
 - Labels can be entered per 100 g or per serving (the "takaran saji" on Indonesian labels).
 - Sodium alerts: a food over 600 mg per 100 g is marked high in sodium (the UK front-of-pack mark for salty food), and logging a portion that would take the day over 2,000 mg (the WHO limit, also used by Indonesia's Ministry of Health) says so before you save it.
 
@@ -101,6 +102,7 @@ Library versions are pinned exactly (`.npmrc` has `save-exact=true`).
 | Data | Where | In the backup file? |
 |---|---|---|
 | Food, workouts, plan, weight, measurements, settings | Firestore, under your user ID only, with a copy on each device for offline use | Yes |
+| Stock items and their photos | Firestore, the same way; each photo is a small JPEG (about 480 px) redrawn on the phone, so its location and camera details are dropped | Yes |
 | Progress photos | Only on the phone that took them (IndexedDB) | No: use Save a copy |
 | Barcodes you look up | Sent to Open Food Facts, with no cookies or referrer | Saved with the food |
 | Exercise photos and instructions, body map | Inside the app | Not needed |

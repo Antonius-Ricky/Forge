@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { countBackup, parseBackup, type Backup } from './backup';
 
+const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+
 const valid: Backup = {
   app: 'forge',
   version: 1,
@@ -42,6 +44,21 @@ const valid: Backup = {
       exercises: [{ exerciseId: 'ex-bench-press', name: 'Bench press', order: 0, sets: [{ kg: 60, reps: 10 }] }],
     },
   ],
+  stock: [
+    {
+      id: 'st-1',
+      name: 'Chicken rice prep',
+      kind: 'prep',
+      place: 'freezer',
+      amount: 4,
+      unit: 'portions',
+      storedOn: '2026-12-10',
+      useBy: '2027-03-10',
+      foodId: 'seed-egg-whole',
+      gramsEach: 350,
+      photo: PHOTO,
+    },
+  ],
 };
 
 const edit = (change: (copy: any) => void) => {
@@ -60,7 +77,7 @@ describe('parseBackup', () => {
     const result = parseBackup(JSON.stringify(valid));
     expect(result).toEqual({ backup: valid });
     if ('backup' in result) {
-      expect(countBackup(result.backup)).toEqual({ foods: 1, meals: 1, days: 1, exercises: 1, workouts: 1, settings: true });
+      expect(countBackup(result.backup)).toEqual({ foods: 1, meals: 1, days: 1, exercises: 1, workouts: 1, stock: 1, settings: true });
     }
   });
 
@@ -173,5 +190,17 @@ describe('parseBackup', () => {
     const noSodium = parseBackup(edit((b) => delete b.foods[0].sodiumPer100g));
     expect('backup' in noSodium && noSodium.backup.foods[0].sodiumPer100g).toBeNull();
     expect(errorOf(edit((b) => (b.workouts[0].finishedAt = -5)))).toMatch(/finish time/);
+  });
+
+  it('reads stock with its photo, files from before stock, and rejects photos and places it did not make', () => {
+    const old = parseBackup(edit((b) => delete b.stock));
+    expect('backup' in old && old.backup.stock).toEqual([]);
+    const noPhoto = parseBackup(edit((b) => delete b.stock[0].photo));
+    expect('backup' in noPhoto && noPhoto.backup.stock[0].photo).toBeNull();
+    expect(errorOf(edit((b) => (b.stock[0].photo = 'data:image/svg+xml;base64,PHN2Zz4=')))).toMatch(/Stock item 1 photo is not a Forge photo/);
+    expect(errorOf(edit((b) => (b.stock[0].photo = 'javascript:alert(1)')))).toMatch(/not a Forge photo/);
+    expect(errorOf(edit((b) => (b.stock[0].place = 'garage')))).toMatch(/unknown place/);
+    expect(errorOf(edit((b) => (b.stock[0].amount = -1)))).toMatch(/Stock item 1 amount/);
+    expect(errorOf(edit((b) => (b.stock[0].useBy = '2027-02-30')))).toMatch(/invalid date/);
   });
 });

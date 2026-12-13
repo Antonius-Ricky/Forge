@@ -8,6 +8,7 @@
   import { formatTarget, routineOn } from '../lib/calc/plan';
   import { reachedTarget, weekSoFar, weightChange } from '../lib/calc/progress';
   import { oneDecimal } from '../lib/calc/protein';
+  import { amountLabel, freshness, PLACES, sortStock, useByLabel } from '../lib/calc/stock';
   import { durationMinutes } from '../lib/calc/summary';
   import { WATER } from '../lib/backup/backup';
   import type { ForgeData, ForgeState } from '../lib/data/forgeData';
@@ -18,8 +19,15 @@
     animate,
     onlogfood,
     onopenworkout,
-  }: { data: ForgeData; forge: ForgeState; animate: boolean; onlogfood: () => void; onopenworkout: () => void } =
-    $props();
+    onopenstock,
+  }: {
+    data: ForgeData;
+    forge: ForgeState;
+    animate: boolean;
+    onlogfood: () => void;
+    onopenworkout: () => void;
+    onopenstock: () => void;
+  } = $props();
 
   const routine = $derived(forge.routine);
   const tomorrow = $derived(forge.plan ? routineOn(forge.plan, addDays(forge.today, 1)) : null);
@@ -49,6 +57,8 @@
 
   // Past days feed the week's protein and weight numbers; the listener is shared with Progress.
   $effect(() => data.watchHistory());
+
+  const useSoon = $derived(sortStock(forge.stock.filter((s) => ['past', 'soon'].includes(freshness(s, forge.today)))));
 
   const t = $derived(forge.totals);
   const calorieGoal = $derived(forge.profile?.calorieGoal ?? null);
@@ -184,6 +194,28 @@
   {#if kcalAverage !== null}<p class="muted small">Last 7 days: {formatKcal(kcalAverage)} kcal a day on average.</p>{/if}
   <button type="button" class="primary" onclick={onlogfood}>Log food</button>
 </section>
+
+{#if useSoon.length}
+  <section class="card" aria-labelledby="soon-heading">
+    <h2 id="soon-heading">Use soon</h2>
+    <ul class="list soon">
+      {#each useSoon.slice(0, 4) as item (item.id)}
+        <li>
+          {#if item.photo}<img src={item.photo} alt="" width="44" height="44" />{/if}
+          <span>
+            <strong>{item.name}</strong>
+            <small class:past={freshness(item, forge.today) === 'past'}>
+              {amountLabel(item.amount, item.unit)} in the {PLACES.find((p) => p.key === item.place)!.label.toLowerCase()},
+              {useByLabel(item.useBy!, forge.today)}
+            </small>
+          </span>
+        </li>
+      {/each}
+    </ul>
+    {#if useSoon.length > 4}<p class="muted small">And {useSoon.length - 4} more.</p>{/if}
+    <button type="button" onclick={onopenstock}>Open my stock</button>
+  </section>
+{/if}
 
 <RecoveryCard workouts={forge.workouts} exercises={forge.exercises} today={forge.today} routine={forge.workout ? null : routine} />
 
@@ -345,6 +377,40 @@
   }
 
   .status {
+    font-weight: 600;
+  }
+
+  .soon li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+  }
+
+  .soon img {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border-radius: 8px;
+    object-fit: cover;
+  }
+
+  .soon span {
+    display: grid;
+    min-width: 0;
+  }
+
+  .soon strong {
+    overflow-wrap: anywhere;
+  }
+
+  .soon small {
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .soon small.past {
+    color: var(--accent);
     font-weight: 600;
   }
 

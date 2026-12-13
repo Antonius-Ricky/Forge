@@ -254,6 +254,7 @@ describe('ForgeData on the emulator', () => {
       measurements: { waist: 82 },
     });
     expect(parsed.backup.workouts.length).toBe(state.workouts.length);
+    expect(parsed.backup.stock.length).toBe(state.stock.length);
 
     const meal = state.meals[0];
     data.deleteMeal(meal.id);
@@ -280,6 +281,31 @@ describe('ForgeData on the emulator', () => {
     await until((s) => s.plan !== null && s.exercises.some((e) => e.id === 'ex-hammer-curl'));
     await until((s) => s.exercises.find((e) => e.id === 'ex-bench-press')?.libraryId === 'Barbell_Bench_Press_-_Medium_Grip');
     expect(state.exercises.find((e) => e.id === 'ex-bench-press')).toMatchObject({ name: 'My bench', repMin: 5 });
+  });
+
+  it('keeps stock: adds an item with a photo, takes some out and logs it, thaws it, and removes it when used up', async () => {
+    const rice = find('Rice, white, cooked');
+    const photo = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+    const id = data.saveStockItem({
+      name: 'Rice prep', kind: 'prep', place: 'freezer', amount: 3, unit: 'portions',
+      storedOn: state.today, useBy: null, foodId: rice.id, gramsEach: 200, photo,
+    });
+    await until((s) => s.stock.some((item) => item.id === id) && !s.syncing);
+    expect(state.stock.find((item) => item.id === id)).toMatchObject({ amount: 3, photo });
+
+    const entries = state.day.entries.length;
+    expect(data.useStock(state.stock.find((item) => item.id === id)!, 1, 200)).toBe(false);
+    await until((s) => s.stock.find((item) => item.id === id)?.amount === 2 && s.day.entries.length === entries + 1);
+    expect(state.day.entries.at(-1)).toMatchObject({ name: 'Rice, white, cooked', grams: 200 });
+
+    data.moveStock(state.stock.find((item) => item.id === id)!, 'fridge', '2026-12-16');
+    await until((s) => s.stock.find((item) => item.id === id)?.place === 'fridge');
+
+    expect(data.useStock(state.stock.find((item) => item.id === id)!, 2, null)).toBe(true);
+    await until((s) => !s.stock.some((item) => item.id === id) && !s.syncing);
+    expect(state.day.entries.length).toBe(entries + 1);
+    for (const entry of state.day.entries) data.removeEntry(entry.id);
+    await until((s) => s.day.entries.length === 0);
   });
 
   it('fills calories, carbs and fat into starter foods saved before they were tracked, leaving edited ones alone', async () => {

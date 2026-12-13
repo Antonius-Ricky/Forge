@@ -4,7 +4,7 @@
   import type { ForgeData, ForgeState } from '../lib/data/forgeData';
   import Sheet from './Sheet.svelte';
 
-  type Go = 'food' | 'scan' | 'workout';
+  type Go = 'food' | 'scan' | 'workout' | 'stock';
 
   let {
     data,
@@ -36,6 +36,7 @@
   <div class="go">
     <button type="button" class="primary" onclick={() => ongo('food')}>Log food</button>
     <button type="button" onclick={() => ongo('scan')}>Scan a barcode</button>
+    <button type="button" onclick={() => ongo('stock')}>Add to my stock</button>
     <button type="button" onclick={() => ongo('workout')}>{forge.routine ? `Open ${forge.routine.name}` : 'Open workout'}</button>
   </div>
 
